@@ -195,7 +195,14 @@ async function loadRules(silent) {
   if (res && res.rows) { rows = res.rows; renderRules(); }
 }
 
-function addRow() { editIndex = -1; openModal('新增映射行', {}); }
+// 新增行的默认序号：现有最大数字序号 +1。非数字/空序号忽略，
+// 填进输入框后仍可手动改。删除中间行不会回填空缺。
+function nextSeq() {
+  const nums = rows.map(r => parseInt(r.seq, 10)).filter(n => !isNaN(n));
+  return String(nums.length ? Math.max(...nums) + 1 : 1);
+}
+
+function addRow() { editIndex = -1; openModal('新增映射行', { seq: nextSeq() }); }
 function editRow(i) { editIndex = i; openModal('编辑映射行', rows[i]); }
 
 function openModal(title, r) {
