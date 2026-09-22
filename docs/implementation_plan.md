@@ -12,7 +12,7 @@
 | Excel | `openpyxl` | 纯本地，读改 .xlsx 单元格 |
 | PDF | `PyMuPDF(fitz)` | 纯本地，search_for+redact+insert 原地替换保留版式 |
 | TXT | 内置 `io` | 无依赖 |
-| GUI | `tkinter` | Python 内置、免额外依赖、打包体积小、跨平台，契合"轻量化/绿色版" |
+| GUI | `pywebview` | 用 HTML/CSS/JS 做界面，表现力好，Python 仍是处理核心。早期方案 `tkinter` 因界面表现力受限已弃用（见 4.5） |
 | 打包 | `pyinstaller` | Windows 上打 EXE；macOS 仅供开发验证 |
 | 日志 | 内置 `logging` + CSV/JSON | 留痕可导出 |
 
@@ -57,7 +57,8 @@ macOS（开发+功能验证）          Windows（打包+交付验证）
 │  │  └─ txt_proc.py
 │  ├─ batch.py                   # 批量遍历/目录结构保留
 │  ├─ logger.py                  # 处理日志
-│  └─ app.py                     # Tkinter GUI
+│  ├─ webapp.py                  # pywebview 后端
+│  └─ web/index.html             # 前端界面
 ├─ main.py                       # 入口（PyInstaller 入口）
 ├─ requirements.txt
 ├─ build_exe.bat                 # Windows 打包脚本
@@ -112,30 +113,43 @@ class Engine:
 
 ### 4.4 日志 `logger.py`
 
-记录：处理时间、文件路径、状态(成功/跳过/失败)、原因。GUI 展示 + 一键导出 CSV。
+记录：处理时间、文件路径、状态(成功/跳过/失败)、原因。
+每次脱敏结束后自动落盘到程序同级 `logs/年月日_时分秒.csv`（utf-8-sig，Excel 可直接打开），
+界面同时实时展示，另有「打开日志目录」与「另存日志到…」。
 
-### 4.5 GUI `app.py`（Tkinter）
+### 4.5 GUI `webapp.py`（pywebview）
+
+pywebview 开一个原生窗口，窗口里跑 HTML/JS 前端，通过 `window.pywebview.api.*`
+调用 Python 后端；文档处理仍走 engine/batch/processors，能力不变。
+前端内联在 `src/desensitize/web/index.html`，不引任何 CDN，全程离线。
 
 界面分区（对应需求五项）：
-1. 映射表导入/预览（加载 `rules.json`，表格预览，可手动增改）
+1. 映射表导入/预览/录入（加载 `rules.json`，5 列表格，双击编辑、增删行、另存配置）
 2. 待处理文件/文件夹选择
 3. 输出目录选择
 4. 开始脱敏 + 实时进度条/计数
-5. 日志展示 + 导出按钮
+5. 日志展示 + 打开日志目录 + 另存日志到…
 
-全程离线：不引入任何联网库，打包时排除 requests/urllib 联网用途。
+> 早期版本是 `app.py`（tkinter），界面表现力有限，已删除。
 
 ## 五、打包与交付
 
-`build_exe.bat`（Windows 执行）：
+Windows 构建见 `build_exe.bat`（本地）或 `.github/workflows/build-windows.yml`
+（GitHub Actions，windows-latest）。核心命令：
+
 ```bat
-pip install -r requirements.txt
 pyinstaller --noconfirm --clean --onedir --windowed ^
   --name 脱敏工具 ^
-  --add-data "config/rules.json;config" ^
+  --paths src ^
+  --add-data "src\desensitize\web;web" ^
+  --collect-all webview ^
+  --hidden-import clr ^
   main.py
 ```
-产物 `dist/脱敏工具/` 即绿色版（文件夹），压缩即分发；如需单文件改 `--onefile`。
+
+产物 `dist\脱敏工具\` 即绿色版（文件夹），压缩即分发；如需单文件改 `--onefile`。
+
+映射表刻意不打包进 EXE（含真实公司名），运行时从 EXE 同级 `config\rules.json` 读取。
 
 ## 六、验证策略
 

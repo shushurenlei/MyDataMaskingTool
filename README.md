@@ -27,7 +27,8 @@
 │  ├─ mapping.py            # 规则加载
 │  ├─ batch.py              # 批量处理
 │  ├─ logger.py             # 日志
-│  ├─ app.py                # Tkinter GUI
+│  ├─ webapp.py             # pywebview 后端
+│  ├─ web/index.html        # 前端界面
 │  └─ processors/           # docx/xlsx/pdf/txt 处理器
 ├─ samples/                 # 验证样本
 └─ tests/test_engine.py     # 引擎单测
