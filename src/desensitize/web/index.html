@@ -12,9 +12,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 h1{font-size:19px;margin-bottom:14px;color:var(--primary-d)}
 .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
 .card h2{font-size:13px;margin-bottom:10px;color:var(--muted);font-weight:600;letter-spacing:.5px}
-.row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
 .row:last-child{margin-bottom:0}
-input[type=text]{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;background:#fff}
+input[type=text]{flex:1;min-width:200px;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;background:#fff}
 input[type=text]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 .btn{padding:7px 13px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);cursor:pointer;font-size:13px;white-space:nowrap;transition:.15s}
 .btn:hover{background:var(--primary);color:#fff}
@@ -63,7 +63,7 @@ tbody tr.selected{background:#dbeafe}
       <button class="btn btn-sm" onclick="loadRules()">加载</button>
       <button class="btn btn-sm btn-primary" onclick="saveRules()">保存配置</button>
     </div>
-    <div class="muted" id="rulesHint" style="margin:6px 0"></div>
+    <div class="muted" id="rulesHint" style="margin:6px 0">正在加载映射配置…</div>
     <div class="scroll">
       <table id="rulesTable">
         <thead><tr><th style="width:42px">序号</th><th>公司名称</th><th>公司简称</th><th>代号</th><th>备注</th></tr></thead>
@@ -146,11 +146,23 @@ let editIndex = -1;  // -1 新增
 const COLS = ['seq','full','short','code','note'];
 const STATUS_LABEL = {ok:'成功', skipped:'跳过', failed:'失败'};
 
-window.addEventListener('pywebviewready', async () => {
-  const path = await pywebview.api.get_default_rules_path();
-  document.getElementById('rulesPath').value = path;
-  await loadRules(true);   // 静默：文件不存在时只在界面上提示，不弹窗
-});
+// 注意：pywebview 注入的 api 有时在脚本执行前就已就绪，那样 pywebviewready
+// 事件早在监听之前就派发完了，页面会一直空着（路径框空白、表格无数据、
+// 提示不出现）。所以两种时序都要覆盖。
+async function initApp() {
+  try {
+    const path = await pywebview.api.get_default_rules_path();
+    document.getElementById('rulesPath').value = path;
+    await loadRules(true);
+  } catch (e) {
+    document.getElementById('rulesHint').textContent = '初始化失败：' + e;
+  }
+}
+if (window.pywebview && window.pywebview.api) {
+  initApp();
+} else {
+  window.addEventListener('pywebviewready', initApp);
+}
 
 function renderRules() {
   const body = document.getElementById('rulesBody');
