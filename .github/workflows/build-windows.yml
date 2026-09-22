@@ -37,6 +37,20 @@ jobs:
           Rename-Item 'dist\DesensitizeTool\DesensitizeTool.exe' '脱敏工具.exe'
           Rename-Item 'dist\DesensitizeTool' '脱敏工具'
 
+      # config / logs 必须在 EXE 同级，而 --add-data 只能放进 _internal\，
+      # 所以打包后在这里建。目录里留占位文件，空目录可能不被 artifact 保留。
+      # 映射表（含真实公司名）不入库也不随包分发，只放格式示例。
+      - name: 生成运行目录（config / logs）
+        shell: pwsh
+        run: |
+          $app = 'dist\脱敏工具'
+          New-Item -ItemType Directory -Force -Path "$app\config" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$app\logs"   | Out-Null
+          Copy-Item 'config\rules.example.json' "$app\config\" -Force
+          Copy-Item 'config\说明.txt'            "$app\config\" -Force
+          New-Item -ItemType File -Force -Path "$app\logs\.keep"  | Out-Null
+          Get-ChildItem -Recurse $app -Depth 1 | Select-Object FullName
+
       # 映射表（含真实公司名）不入库也不随包分发，
       # 请把 rules.json 放到 EXE 同级的 config\ 目录。
       - name: 上传构建产物

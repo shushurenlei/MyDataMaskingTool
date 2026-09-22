@@ -25,17 +25,20 @@ pyinstaller --noconfirm --clean --onedir --windowed ^
   main.py
 if errorlevel 1 (echo 打包失败 & pause & exit /b 1)
 
-echo === 3. 放置映射表（EXE 同级）===
+echo === 3. 生成运行目录（EXE 同级）===
+REM config 给用户放映射表、logs 存脱敏日志。这两个目录必须落在 EXE 同级，
+REM 而 PyInstaller 的 --add-data 只能放进 _internal\，所以在这里手动建。
+REM 目录里留占位文件：空目录可能不被压缩/artifact 保留。
+REM 映射表刻意不随包分发（含真实公司名），只放一份格式示例。
 if not exist "dist\脱敏工具\config" mkdir "dist\脱敏工具\config"
-if exist "config\rules.json" (
-  copy /y "config\rules.json" "dist\脱敏工具\config\rules.json" >nul
-  echo 已复制映射表到 dist\脱敏工具\config\rules.json
-) else (
-  echo [提示] 未找到 config\rules.json，请手动放入 dist\脱敏工具\config\
-)
+if exist "config\rules.example.json" copy /y "config\rules.example.json" "dist\脱敏工具\config\rules.example.json" >nul
+if exist "config\说明.txt" copy /y "config\说明.txt" "dist\脱敏工具\config\说明.txt" >nul
+if not exist "dist\脱敏工具\logs" mkdir "dist\脱敏工具\logs"
+if not exist "dist\脱敏工具\logs\.keep" type nul > "dist\脱敏工具\logs\.keep"
 
 echo === 4. 完成 ===
 echo 产物目录: dist\脱敏工具\
-echo 脱敏日志自动保存在 EXE 同级的 logs\ 目录（年月日_时分秒.csv，每次一个）
-echo 若要对外分发，先把产物里的 config\ 目录删掉（内含真实公司名）
+echo   把 rules.json 放进 dist\脱敏工具\config\ 即可使用（无需先运行程序）
+echo   脱敏日志会自动写到 dist\脱敏工具\logs\（年月日_时分秒.csv）
+echo 若要对外分发，先把 config\rules.json 删掉
 pause

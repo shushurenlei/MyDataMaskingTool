@@ -18,8 +18,10 @@
 - **不打包进 EXE**
 - 改为运行时从 **EXE 同级的 `config\rules.json`** 读取（程序会优先找它）
 
-所以构建完，请把映射表放到 `脱敏工具\config\rules.json`。
-仓库里的 `config/rules.example.json` 只是格式示例，公司名均为虚构占位。
+构建脚本会在产物里**预建好 `config\` 和 `logs\` 两个目录**，
+所以解压后直接把你的 `rules.json` 放进 `脱敏工具\config\` 就能用，
+**不需要先运行一次程序**。目录里预置的 `说明.txt` 与 `rules.example.json`
+只是说明和格式示例（公司名均虚构），可以删。
 
 ---
 
@@ -34,7 +36,7 @@
 1. 把代码推到私有仓库（**不要**把 `config/rules.json` 推上去）
 2. 仓库页面 → **Actions** → 左侧选「构建 Windows 绿色版」→ **Run workflow**
 3. 跑完（约 3–5 分钟）点进那次运行，页面底部 **Artifacts** 下载 `脱敏工具-windows.zip`
-4. 解压后把 `config/rules.json` 放进 `脱敏工具\config\`
+4. 解压后把 `rules.json` 放进 `脱敏工具\config\`（目录已预建好）
 
 工作流会自动跑单元测试，测试不过就不会出产物。
 
@@ -62,7 +64,7 @@
 build_exe.bat
 ```
 
-脚本做四件事：装依赖 → 打包 → **把映射表拷到 EXE 同级** → 提示产物位置。
+脚本做四件事：装依赖 → 打包 → **在产物里预建 `config\` 与 `logs\` 目录** → 提示产物位置。
 
 产物在 `dist\脱敏工具\`，双击 `脱敏工具.exe` 运行。
 
@@ -80,7 +82,8 @@ EXE **同级**的 `logs\` 目录，每次脱敏生成一个 `年月日_时分秒
 `dist\脱敏工具\` 整个压缩后拷到任何 Windows 机器直接可用，
 **目标机器不需要装 Python**。
 
-若要对外分发，先把产物里的 `config\` 目录删掉（内含真实公司名）。
+若要对外分发，先把产物里的 `config\rules.json` 删掉（那是你放进去的真实映射表）。
+预置的 `说明.txt` 与 `rules.example.json` 不含真实信息，可以留着。
 
 ---
 
@@ -129,6 +132,7 @@ requirements.txt             依赖清单
 build_exe.bat                本地 Windows 构建脚本
 .github/workflows/           GitHub Actions 工作流
 config/rules.example.json    映射表格式示例（虚构公司名）
+config/说明.txt              给使用者看的放置说明
 src/desensitize/             程序源码
   ├── engine.py              替换引擎（长串优先、大小写不敏感、不二次命中）
   ├── mapping.py             映射表读写
