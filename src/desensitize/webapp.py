@@ -37,9 +37,29 @@ def _app_dir():
     return os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 
+def _config_dir():
+    """映射配置目录：程序同级 config/。"""
+    return os.path.join(_app_dir(), 'config')
+
+
 def _logs_dir():
     """历史日志目录：程序同级 logs/。"""
     return os.path.join(_app_dir(), 'logs')
+
+
+def _ensure_dirs():
+    """启动时预建 config/ 与 logs/ 两个目录。
+
+    都在程序同级：config 给用户放映射表（映射表不随包分发），
+    logs 存每次脱敏的日志。提前建好，用户把 rules.json 丢进去即可，
+    不必自己动手建目录。建不了（目录只读等）不阻断启动，
+    相关操作届时会各自报错。
+    """
+    for d in (_config_dir(), _logs_dir()):
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception:
+            pass
 
 
 def _dlg(name):
@@ -62,7 +82,7 @@ def _default_rules_path():
     因此把程序同级的配置放在首位 —— 用户单独放一份即可。
     找不到再回落到打包时内置的那份（开发环境下两者是同一路径）。
     """
-    external = os.path.join(_app_dir(), 'config', 'rules.json')
+    external = os.path.join(_config_dir(), 'rules.json')
     if os.path.exists(external):
         return external
     return os.path.join(_base_dir(), 'config', 'rules.json')
@@ -118,8 +138,9 @@ class Api:
         if not path or not os.path.exists(path):
             return {
                 'error': f'映射配置文件不存在: {path}',
-                'hint': ('未找到映射配置。可点「选择文件」加载已有的 rules.json，'
-                         '或直接在下方表格录入后点「保存配置」新建一份。'),
+                'hint': (f'未找到映射配置。把 rules.json 放到 {_config_dir()} 后重启即可；'
+                         f'也可点「选择文件」加载别处的配置，'
+                         f'或直接在下方表格录入后点「保存配置」新建一份。'),
             }
         try:
             self.rows = load_rows(path)
@@ -267,6 +288,7 @@ class Api:
 
 
 def main():
+    _ensure_dirs()          # 预建 config/ 与 logs/，用户放映射表即可
     api = Api()
     window = webview.create_window(
         '离线批量脱敏工具', _web_index_path(), js_api=api,
