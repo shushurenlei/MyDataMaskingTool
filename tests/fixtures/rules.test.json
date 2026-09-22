@@ -1,0 +1,20 @@
+{
+  "_说明": "单元测试专用映射表，公司名均为虚构占位，随源码一同入库。",
+  "version": 3,
+  "columns": ["序号", "公司名称", "公司简称", "代号", "备注"],
+  "match_mode": "substring_case_insensitive",
+  "ordering": "alias_length_desc",
+  "pan_alias_code": {
+    "甲辰": "A-控",
+    "乙巳": "B-数"
+  },
+  "rows": [
+    { "seq": "1", "full": "甲辰控股有限公司", "short": "甲辰", "code": "A-控", "note": "泛称横跨多行" },
+    { "seq": "2", "full": "甲辰科技（深圳）有限公司", "short": "甲辰/甲辰科技", "code": "A-深", "note": "简称多个用 / 分隔" },
+    { "seq": "3", "full": "甲辰科技（深圳）有限公司南山分公司", "short": "", "code": "F-南山", "note": "长串优先用例" },
+    { "seq": "4", "full": "乙巳数据科技（北京）有限公司", "short": "乙巳", "code": "B-京", "note": "首个出现，非代表代号" },
+    { "seq": "5", "full": "乙巳数据科技有限公司", "short": "乙巳", "code": "B-数", "note": "配置指定的代表代号" },
+    { "seq": "6", "full": "丙午支付有限公司", "short": "丙午", "code": "C-支", "note": "" },
+    { "seq": "7", "full": "Zeta Pay (Hong Kong) Limited", "short": "", "code": "C-港", "note": "英文别名，大小写不敏感" }
+  ]
+}

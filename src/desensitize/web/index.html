@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>离线批量脱敏工具</title>
+<style>
+:root{--primary:#2563eb;--primary-d:#1d4ed8;--bg:#f1f5f9;--card:#fff;--border:#e2e8f0;--text:#1e293b;--muted:#64748b;--ok:#16a34a;--warn:#d97706;--err:#dc2626}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);padding:18px;font-size:14px;line-height:1.5}
+.container{max-width:1120px;margin:0 auto}
+h1{font-size:19px;margin-bottom:14px;color:var(--primary-d)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.card h2{font-size:13px;margin-bottom:10px;color:var(--muted);font-weight:600;letter-spacing:.5px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.row:last-child{margin-bottom:0}
+input[type=text]{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;background:#fff}
+input[type=text]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.btn{padding:7px 13px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);cursor:pointer;font-size:13px;white-space:nowrap;transition:.15s}
+.btn:hover{background:var(--primary);color:#fff}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-d)}
+.btn-sm{padding:4px 9px;font-size:12px}
+.btn-ghost{border-color:var(--border);color:var(--muted)}
+.btn-ghost:hover{background:#f8fafc;color:var(--text)}
+.radio{display:flex;gap:16px;margin-right:10px}
+.radio label{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+th{background:#f8fafc;color:var(--muted);font-weight:600;position:sticky;top:0}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#eff6ff}
+tbody tr.selected{background:#dbeafe}
+.scroll{max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.progress{height:16px;background:#e2e8f0;border-radius:8px;overflow:hidden;margin-top:6px;position:relative}
+.progress>div{height:100%;background:linear-gradient(90deg,var(--primary),#3b82f6);width:0;transition:width .2s}
+.progress span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;font-weight:600}
+.status{font-size:12px;color:var(--muted)}
+.badge{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:600}
+.badge.ok{background:#dcfce7;color:var(--ok)}
+.badge.skipped{background:#fef3c7;color:var(--warn)}
+.badge.failed{background:#fee2e2;color:var(--err)}
+.muted{color:var(--muted);font-size:12px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);align-items:center;justify-content:center;z-index:50}
+.modal-overlay.show{display:flex}
+.modal{background:#fff;border-radius:12px;padding:18px 20px;width:520px;max-width:94vw;box-shadow:0 12px 40px rgba(0,0,0,.2)}
+.modal h3{font-size:15px;margin-bottom:12px;color:var(--primary-d)}
+.modal label{display:block;font-size:12px;color:var(--muted);margin:9px 0 3px}
+.modal input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+.modal input:focus{border-color:var(--primary)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>离线批量脱敏工具</h1>
+
+  <div class="card">
+    <h2>① 映射配置（双击行编辑，公司名称+公司简称均作为匹配源）</h2>
+    <div class="row">
+      <input type="text" id="rulesPath" placeholder="映射文件路径">
+      <button class="btn btn-sm" onclick="chooseRules()">选择</button>
+      <button class="btn btn-sm" onclick="loadRules()">加载</button>
+      <button class="btn btn-sm btn-primary" onclick="saveRules()">保存配置</button>
+    </div>
+    <div class="muted" id="rulesHint" style="margin:6px 0"></div>
+    <div class="scroll">
+      <table id="rulesTable">
+        <thead><tr><th style="width:42px">序号</th><th>公司名称</th><th>公司简称</th><th>代号</th><th>备注</th></tr></thead>
+        <tbody id="rulesBody"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn btn-sm" onclick="addRow()">新增行</button>
+      <button class="btn btn-sm btn-ghost" onclick="delRow()">删除选中行</button>
+      <span class="muted" id="rulesCount"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>② 待处理（文件或文件夹）</h2>
+    <div class="row">
+      <div class="radio">
+        <label><input type="radio" name="mode" value="file" checked> 单文件</label>
+        <label><input type="radio" name="mode" value="folder"> 文件夹</label>
+      </div>
+      <input type="text" id="inputPath" placeholder="选择文件或文件夹">
+      <button class="btn btn-sm" onclick="chooseInput()">选择</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>③ 输出目录</h2>
+    <div class="row">
+      <input type="text" id="outputDir" placeholder="选择输出目录">
+      <button class="btn btn-sm" onclick="chooseOutput()">选择</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>④ 脱敏</h2>
+    <div class="row">
+      <button class="btn btn-primary" id="runBtn" onclick="startDesensitize()">开始脱敏</button>
+      <span class="status" id="runStatus">就绪</span>
+    </div>
+    <div class="progress"><div id="progBar"></div><span id="progText"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>⑤ 处理日志</h2>
+    <div class="scroll" style="max-height:260px">
+      <table id="logTable">
+        <thead><tr><th style="width:130px">时间</th><th>路径</th><th style="width:70px">状态</th><th style="width:50px">命中</th><th>原因</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn btn-sm" onclick="openLogsDir()">打开日志目录</button>
+      <button class="btn btn-sm" onclick="exportLogs()">另存日志到…</button>
+      <span class="muted" id="logSummary"></span>
+    </div>
+    <div class="muted" id="logPath" style="margin-top:6px"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <h3 id="modalTitle">映射行</h3>
+    <label>序号</label><input type="text" id="f_seq">
+    <label>公司名称</label><input type="text" id="f_full">
+    <label>公司简称（多个用 / 分隔）</label><input type="text" id="f_short">
+    <label>代号</label><input type="text" id="f_code">
+    <label>备注</label><input type="text" id="f_note">
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="submitModal()">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let rows = [];
+let selectedIndex = -1;
+let editIndex = -1;  // -1 新增
+
+const COLS = ['seq','full','short','code','note'];
+const STATUS_LABEL = {ok:'成功', skipped:'跳过', failed:'失败'};
+
+window.addEventListener('pywebviewready', async () => {
+  const path = await pywebview.api.get_default_rules_path();
+  document.getElementById('rulesPath').value = path;
+  await loadRules(true);   // 静默：文件不存在时只在界面上提示，不弹窗
+});
+
+function renderRules() {
+  const body = document.getElementById('rulesBody');
+  body.innerHTML = '';
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    tr.onclick = () => selectRow(i);
+    tr.ondblclick = () => editRow(i);
+    COLS.forEach(c => {
+      const td = document.createElement('td');
+      td.textContent = r[c] || '';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  document.getElementById('rulesCount').textContent = `共 ${rows.length} 行`;
+}
+
+function selectRow(i) {
+  selectedIndex = i;
+  document.querySelectorAll('#rulesBody tr').forEach((tr, idx) => {
+    tr.classList.toggle('selected', idx === i);
+  });
+}
+
+async function chooseRules() {
+  const p = await pywebview.api.pick_open_json();
+  if (p) { document.getElementById('rulesPath').value = p; await loadRules(); }
+}
+
+async function loadRules(silent) {
+  const path = document.getElementById('rulesPath').value;
+  const res = await pywebview.api.load_rules(path);
+  const hint = document.getElementById('rulesHint');
+  if (res && res.error) {
+    // 启动时默认路径不存在属于正常情况（映射表不随包分发），只提示不弹窗
+    hint.textContent = silent ? (res.hint || res.error) : '';
+    if (!silent) alert('加载失败: ' + res.error);
+    return;
+  }
+  hint.textContent = '';
+  if (res && res.rows) { rows = res.rows; renderRules(); }
+}
+
+function addRow() { editIndex = -1; openModal('新增映射行', {}); }
+function editRow(i) { editIndex = i; openModal('编辑映射行', rows[i]); }
+
+function openModal(title, r) {
+  document.getElementById('modalTitle').textContent = title;
+  COLS.forEach(c => document.getElementById('f_'+c).value = r[c] || '');
+  document.getElementById('editModal').classList.add('show');
+}
+function closeModal() { document.getElementById('editModal').classList.remove('show'); }
+
+function submitModal() {
+  const r = {};
+  COLS.forEach(c => r[c] = document.getElementById('f_'+c).value.trim());
+  if (!Object.values(r).some(v => v)) { alert('至少填写一个字段'); return; }
+  if (editIndex === -1) rows.push(r); else rows[editIndex] = r;
+  closeModal(); renderRules();
+}
+
+function delRow() {
+  if (selectedIndex < 0) { alert('请先选中要删除的行'); return; }
+  rows.splice(selectedIndex, 1); selectedIndex = -1; renderRules();
+}
+
+async function saveRules() {
+  const p = await pywebview.api.pick_save_json();
+  if (!p) return;
+  const res = await pywebview.api.save_rules(p, JSON.stringify(rows));
+  if (res && res.ok) {
+    document.getElementById('rulesPath').value = p;
+    alert('已保存: ' + p);
+  } else if (res && res.error) {
+    alert('保存失败: ' + res.error);
+  }
+}
+
+async function chooseInput() {
+  const folder = document.querySelector('input[name=mode]:checked').value === 'folder';
+  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  if (p) document.getElementById('inputPath').value = p;
+}
+async function chooseOutput() {
+  const p = await pywebview.api.pick_dir();
+  if (p) document.getElementById('outputDir').value = p;
+}
+
+async function startDesensitize() {
+  const input = document.getElementById('inputPath').value;
+  const output = document.getElementById('outputDir').value;
+  if (!input || !output) { alert('请选择输入与输出目录'); return; }
+  if (!rows.length) { alert('请先加载或录入映射配置'); return; }
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('runStatus').textContent = '处理中...';
+  document.getElementById('logBody').innerHTML = '';
+  document.getElementById('progBar').style.width = '0';
+  document.getElementById('progText').textContent = '';
+  document.getElementById('logSummary').textContent = '';
+  document.getElementById('logPath').textContent = '';
+  await pywebview.api.start_desensitize(input, output);
+}
+
+window.onProgress = function(done, total, rec) {
+  const pct = total ? (done*100/total) : 0;
+  document.getElementById('progBar').style.width = pct + '%';
+  document.getElementById('progText').textContent = done + '/' + total;
+  if (rec) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${rec.time||''}</td><td>${escapeHtml(rec.path||'')}</td>`
+      + `<td><span class="badge ${rec.status}">${rec.status||''}</span></td>`
+      + `<td>${rec.hits||0}</td><td>${escapeHtml(rec.reason||'')}</td>`;
+    document.getElementById('logBody').appendChild(tr);
+    const scroll = document.getElementById('logTable').parentElement;
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+};
+// 汇总对象 {ok:1, skipped:2, failed:3, log_path, error} -> "成功 1 / 跳过 2 / 失败 3"
+function fmtSummary(summary) {
+  return Object.entries(summary)
+    .filter(([k]) => k !== 'log_path' && k !== 'error')
+    .map(([k, v]) => (STATUS_LABEL[k] || k) + ' ' + v)
+    .join(' / ');
+}
+function showLogPath(summary) {
+  document.getElementById('logPath').textContent = summary.log_path
+    ? '日志已保存: ' + summary.log_path
+    : '日志自动保存失败（程序目录不可写），可用「另存日志到…」手动保存';
+}
+window.onDone = function(summary) {
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runStatus').textContent = '完成';
+  const text = fmtSummary(summary) || '无文件';
+  document.getElementById('logSummary').textContent = text;
+  showLogPath(summary);
+  alert('处理完成\n' + text
+        + (summary.log_path ? '\n\n日志已保存:\n' + summary.log_path : ''));
+};
+window.onFail = function(summary) {
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runStatus').textContent = '失败';
+  const text = fmtSummary(summary);
+  if (text) document.getElementById('logSummary').textContent = text;
+  showLogPath(summary);
+  alert('处理中断: ' + (summary.error || '未知错误')
+        + (text ? '\n\n已完成: ' + text : '')
+        + (summary.log_path ? '\n\n日志已保存:\n' + summary.log_path : ''));
+};
+
+async function openLogsDir() {
+  const d = await pywebview.api.open_logs_dir();
+  if (!d) alert('无法打开日志目录');
+}
+
+async function exportLogs() {
+  const p = await pywebview.api.pick_save_csv();
+  if (!p) return;
+  const ok = await pywebview.api.export_logs(p);
+  alert(ok ? '已保存: ' + p : '暂无日志可保存');
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>

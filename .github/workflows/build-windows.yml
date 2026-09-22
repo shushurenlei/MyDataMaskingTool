@@ -1,0 +1,47 @@
+name: 构建 Windows 绿色版
+
+on:
+  workflow_dispatch:        # Actions 页面手动触发
+  push:
+    tags: ['v*']            # 打 tag 时也构建
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 跑单元测试
+        run: python -m unittest discover -s tests -v
+
+      # 用 ASCII 名打包，再由下一步改成中文名。
+      # runner 的 cmd 默认代码页不确定，命令行里直接带中文有乱码风险。
+      - name: PyInstaller 打包
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name DesensitizeTool --paths src --add-data "src\desensitize\web;web" --collect-all webview --hidden-import clr main.py
+        shell: cmd
+
+      - name: 改回中文名
+        shell: pwsh
+        run: |
+          Rename-Item 'dist\DesensitizeTool\DesensitizeTool.exe' '脱敏工具.exe'
+          Rename-Item 'dist\DesensitizeTool' '脱敏工具'
+
+      # 映射表（含真实公司名）不入库也不随包分发，
+      # 请把 rules.json 放到 EXE 同级的 config\ 目录。
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: 脱敏工具-windows
+          path: dist/脱敏工具/
+          if-no-files-found: error

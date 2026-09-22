@@ -1,0 +1,257 @@
+"""pywebview 桌面界面：现代 HTML/JS 前端 + Python 核心文档处理。
+
+架构：前端内联 HTML/CSS/JS（无 CDN，全程离线）通过 pywebview JS API
+调用 Python 后端；文档解析替换仍走 engine/batch/processors，能力不变。
+打包仍可 PyInstaller 单 EXE，pywebview 跨平台（mac WebKit / Win WebView2）。
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+from datetime import datetime
+
+import webview
+
+from .batch import process_batch
+from .engine import Engine
+from .logger import Logger
+from .mapping import (GUI_COLUMNS, load_pan_alias_code, load_rows,
+                      rows_to_engine_rules)
+
+
+def _base_dir():
+    """资源根（config 所在）：打包后 _MEIPASS，开发时项目根。"""
+    return getattr(sys, '_MEIPASS', os.path.abspath(
+        os.path.join(os.path.dirname(__file__), '..', '..')))
+
+
+def _app_dir():
+    """程序同级目录：打包后是 EXE 所在目录，开发时是项目根。
+
+    注意不能用 sys._MEIPASS —— 那是 PyInstaller 的临时解包目录，
+    程序退出即被清理，写进去的日志会丢。
+    """
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+
+def _logs_dir():
+    """历史日志目录：程序同级 logs/。"""
+    return os.path.join(_app_dir(), 'logs')
+
+
+def _default_rules_path():
+    """默认映射配置：优先取「程序同级 config/rules.json」。
+
+    内审场景下映射表含真实公司名，不宜进代码仓库或随安装包分发，
+    因此把程序同级的配置放在首位 —— 用户单独放一份即可。
+    找不到再回落到打包时内置的那份（开发环境下两者是同一路径）。
+    """
+    external = os.path.join(_app_dir(), 'config', 'rules.json')
+    if os.path.exists(external):
+        return external
+    return os.path.join(_base_dir(), 'config', 'rules.json')
+
+
+def _web_index_path():
+    """前端 HTML 路径：与本文件同级的 web/index.html。"""
+    base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, 'web', 'index.html')
+
+
+def _last_config_path():
+    d = os.path.expanduser('~/.desensitize')
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, 'last.json')
+
+
+def _load_last():
+    try:
+        with open(_last_config_path(), encoding='utf-8') as f:
+            return json.load(f).get('rules_path')
+    except Exception:
+        return None
+
+
+def _save_last(path):
+    try:
+        with open(_last_config_path(), 'w', encoding='utf-8') as f:
+            json.dump({'rules_path': path}, f)
+    except Exception:
+        pass
+
+
+class Api:
+    """暴露给前端 JS 调用的接口（window.pywebview.api.xxx）。"""
+
+    def __init__(self):
+        self.rows = []
+        self.pan_alias_code = {}   # 泛称→代表代号，随配置加载
+        self.engine = None
+        self.logger = None
+        self._window = None
+
+    def set_window(self, w):
+        self._window = w
+
+    # ---- 映射 ----
+    def get_default_rules_path(self):
+        return _load_last() or _default_rules_path()
+
+    def load_rules(self, path):
+        """加载映射配置。文件不存在时返回 error + hint，由前端决定提示方式。"""
+        if not path or not os.path.exists(path):
+            return {
+                'error': f'映射配置文件不存在: {path}',
+                'hint': ('未找到映射配置。可点「选择文件」加载已有的 rules.json，'
+                         '或直接在下方表格录入后点「保存配置」新建一份。'),
+            }
+        try:
+            self.rows = load_rows(path)
+            self.pan_alias_code = load_pan_alias_code(path)
+        except Exception as e:
+            return {'error': str(e)}
+        _save_last(path)
+        return {'rows': self.rows}
+
+    def save_rules(self, path, rows_json):
+        rows = json.loads(rows_json) if isinstance(rows_json, str) else rows_json
+        payload = {
+            'version': 3,
+            'columns': [c[1] for c in GUI_COLUMNS],
+            'match_mode': 'substring_case_insensitive',
+            'ordering': 'alias_length_desc',
+            'pan_alias_code': self.pan_alias_code,
+            'rows': rows,
+            'rules': rows_to_engine_rules(rows, self.pan_alias_code),
+        }
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            return {'error': str(e)}
+        _save_last(path)
+        return {'ok': True}
+
+    # ---- 文件对话框 ----
+    @staticmethod
+    def _pick_result(r):
+        """统一处理对话框返回：list/tuple 取首个，str 直接用，否则空。"""
+        if isinstance(r, (list, tuple)):
+            return r[0] if r else ''
+        return r if isinstance(r, str) and r else ''
+
+    def pick_open_json(self):
+        r = self._window.create_file_dialog(
+            webview.OPEN_DIALOG, file_types=['JSON (*.json)'])
+        return self._pick_result(r)
+
+    def pick_open_doc(self):
+        r = self._window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            file_types=['Documents (*.docx;*.xlsx;*.pdf;*.txt)'])
+        return self._pick_result(r)
+
+    def pick_dir(self):
+        r = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        return self._pick_result(r)
+
+    def pick_save_json(self):
+        r = self._window.create_file_dialog(
+            webview.SAVE_DIALOG, save_filename='rules.json',
+            file_types=['JSON (*.json)'])
+        return self._pick_result(r)
+
+    def pick_save_csv(self):
+        r = self._window.create_file_dialog(
+            webview.SAVE_DIALOG, save_filename='处理日志.csv',
+            file_types=['CSV (*.csv)'])
+        return self._pick_result(r)
+
+    # ---- 批量脱敏 ----
+    def start_desensitize(self, input_path, output_dir):
+        self.engine = Engine(rows_to_engine_rules(self.rows, self.pan_alias_code))
+        self.logger = Logger()
+        started = datetime.now()   # 本次运行的时间戳，用作日志文件名
+
+        def cb(done, total, f):
+            rec = self.logger.records[-1] if self.logger.records else None
+            self._window.evaluate_js(
+                f"window.onProgress({done},{total},"
+                f"{json.dumps(rec, ensure_ascii=False)})")
+
+        def work():
+            error = ''
+            try:
+                process_batch(input_path, output_dir, self.engine,
+                              self.logger, progress_cb=cb)
+            except Exception as e:
+                error = f'{type(e).__name__}: {e}'
+            # 无论整批是否中断，已产生的记录都落盘（失败时更要留痕）
+            summary = self.logger.summary()
+            summary['log_path'] = self._save_log(started)
+            if error:
+                summary['error'] = error
+            handler = 'onFail' if error else 'onDone'
+            self._window.evaluate_js(
+                f"window.{handler}(" +
+                json.dumps(summary, ensure_ascii=False) + ")")
+
+        threading.Thread(target=work, daemon=True).start()
+        return {'started': True}
+
+    def _save_log(self, started):
+        """把本次日志落到 程序同级/logs/年月日_时分秒.csv，返回路径。
+
+        目录不可写等异常不应影响脱敏结果，故吞掉异常返回空串，
+        由前端提示「日志保存失败」。
+        """
+        if not self.logger or not self.logger.records:
+            return ''
+        try:
+            os.makedirs(_logs_dir(), exist_ok=True)
+            base = started.strftime('%Y%m%d_%H%M%S')
+            path = os.path.join(_logs_dir(), base + '.csv')
+            seq = 1
+            while os.path.exists(path):   # 同一秒内重复运行也不覆盖
+                path = os.path.join(_logs_dir(), f'{base}_{seq}.csv')
+                seq += 1
+            self.logger.export(path)
+            return path
+        except Exception:
+            return ''
+
+    def open_logs_dir(self):
+        """在系统文件管理器中打开日志目录，便于查看历史日志。"""
+        path = _logs_dir()
+        try:
+            os.makedirs(path, exist_ok=True)
+            if sys.platform.startswith('win'):
+                os.startfile(path)
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', path])
+            else:
+                subprocess.Popen(['xdg-open', path])
+        except Exception:
+            return ''
+        return path
+
+    def export_logs(self, path):
+        if self.logger and self.logger.records:
+            try:
+                self.logger.export(path)
+                return True
+            except Exception:
+                return False
+        return False
+
+
+def main():
+    api = Api()
+    window = webview.create_window(
+        '离线批量脱敏工具', _web_index_path(), js_api=api,
+        width=1120, height=820, min_size=(900, 640))
+    api.set_window(window)
+    webview.start()
