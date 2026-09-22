@@ -141,6 +141,11 @@ class Api:
             'rules': rows_to_engine_rules(rows, self.pan_alias_code),
         }
         try:
+            # 打包后的程序同级没有 config 目录（映射表不随包分发），
+            # 用户第一次录完映射点保存时得把目录建出来，否则直接报错。
+            parent = os.path.dirname(os.path.abspath(path))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
         except Exception as e:
