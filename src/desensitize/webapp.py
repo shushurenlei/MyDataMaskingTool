@@ -42,6 +42,19 @@ def _logs_dir():
     return os.path.join(_app_dir(), 'logs')
 
 
+def _dlg(name):
+    """取文件对话框类型常量（'OPEN' / 'SAVE' / 'FOLDER'）。
+
+    pywebview 6 起旧的 OPEN_DIALOG / SAVE_DIALOG / FOLDER_DIALOG 已弃用，
+    调用会打印警告且未来版本将移除，改用 FileDialog 枚举。
+    这里优先用新 API，并退回旧名以兼容 5.x。
+    """
+    enum = getattr(webview, 'FileDialog', None)
+    if enum is not None and hasattr(enum, name):
+        return getattr(enum, name)
+    return getattr(webview, f'{name}_DIALOG')
+
+
 def _default_rules_path():
     """默认映射配置：优先取「程序同级 config/rules.json」。
 
@@ -145,28 +158,28 @@ class Api:
 
     def pick_open_json(self):
         r = self._window.create_file_dialog(
-            webview.OPEN_DIALOG, file_types=['JSON (*.json)'])
+            _dlg('OPEN'), file_types=['JSON (*.json)'])
         return self._pick_result(r)
 
     def pick_open_doc(self):
         r = self._window.create_file_dialog(
-            webview.OPEN_DIALOG,
+            _dlg('OPEN'),
             file_types=['Documents (*.docx;*.xlsx;*.pdf;*.txt)'])
         return self._pick_result(r)
 
     def pick_dir(self):
-        r = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        r = self._window.create_file_dialog(_dlg('FOLDER'))
         return self._pick_result(r)
 
     def pick_save_json(self):
         r = self._window.create_file_dialog(
-            webview.SAVE_DIALOG, save_filename='rules.json',
+            _dlg('SAVE'), save_filename='rules.json',
             file_types=['JSON (*.json)'])
         return self._pick_result(r)
 
     def pick_save_csv(self):
         r = self._window.create_file_dialog(
-            webview.SAVE_DIALOG, save_filename='处理日志.csv',
+            _dlg('SAVE'), save_filename='处理日志.csv',
             file_types=['CSV (*.csv)'])
         return self._pick_result(r)
 
