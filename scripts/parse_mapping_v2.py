@@ -43,7 +43,9 @@ def read_tables(path):
             for tc in tr.findall(f'{W}tc'):
                 parts = [''.join(t.text or '' for t in p.iter(f'{W}t'))
                          for p in tc.findall(f'{W}p')]
-                cells.append('\n'.join(s for s in parts if s).strip())
+                # 单元格可能含多个段落（如被换行断开的地址），要拼成连续文本：
+                # 留换行符的话别名与文档里的实际文本对不上，永远匹配不到。
+                cells.append(''.join(s for s in parts if s).strip())
             rows.append(cells)
         tables.append(rows)
     return tables
