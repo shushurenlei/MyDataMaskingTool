@@ -8,6 +8,7 @@ scripts/make_samples.py
 
 # ---- 脱敏日志与测试数据 ----
 logs/
+启动诊断.txt
 test_docs/
 test_out/
 test_out2/

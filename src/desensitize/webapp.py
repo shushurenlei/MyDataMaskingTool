@@ -125,13 +125,37 @@ class Api:
         self.engine = None
         self.logger = None
         self._window = None
+        self._diag = None
 
     def set_window(self, w):
         self._window = w
 
+    def set_diag(self, diag):
+        self._diag = diag
+
+    def report_ready(self, detail=''):
+        """前端初始化完成后回报，写进诊断日志。
+
+        与「前端页面加载完成」这条区分开看：只有后者、没有本条，说明 JS
+        起来了但 api 调用不通；两条都有才是真的正常。远程排查时这一步
+        能直接区分故障在哪一半。
+        """
+        if self._diag:
+            self._diag.step('前端初始化完成', detail=detail)
+            self._diag.dump()
+        return True
+
     # ---- 映射 ----
     def get_default_rules_path(self):
-        return _load_last() or _default_rules_path()
+        """默认映射配置路径：上次用过且仍然存在的优先，否则回落默认位置。
+
+        上次的路径可能已失效（文件被删/挪走、U 盘拔了、换机器拷过去），
+        不校验就会一直指向一个不存在的文件，用户看到映射表始终是空的。
+        """
+        last = _load_last()
+        if last and os.path.exists(last):
+            return last
+        return _default_rules_path()
 
     def load_rules(self, path):
         """加载映射配置。文件不存在时返回 error + hint，由前端决定提示方式。"""
@@ -287,19 +311,35 @@ class Api:
         return False
 
 
-def main():
+def main(diag=None):
     _ensure_dirs()          # 预建 config/ 与 logs/，用户放映射表即可
+    if diag:
+        diag.step('创建运行目录',
+                  detail=', '.join(f'{d}={"OK" if os.path.isdir(d) else "失败"}'
+                                   for d in (_config_dir(), _logs_dir())))
     api = Api()
+    api.set_diag(diag)
     window = webview.create_window(
         '离线批量脱敏工具', _web_index_path(), js_api=api,
         width=1120, height=820, min_size=(900, 640))
     api.set_window(window)
+    if diag:
+        diag.step('创建窗口', ok=os.path.exists(_web_index_path()),
+                  detail=f'前端页面 {_web_index_path()}')
+
     # 前端只靠 pywebviewready 事件不可靠：api 若在脚本执行前就已注入，
     # 事件早在监听之前派发完，页面会一直空着。这里在页面加载完成后
     # 由 Python 侧主动推一次初始化，与前端自身的判断互为双保险。
     # 注意处理器必须返回 None —— pywebview 会把返回值收进 set，
     # 返回 dict 之类的不可哈希对象会直接抛 TypeError。
     def _push_init():
+        if diag:
+            diag.step('前端页面加载完成')
+            # _internal 只有打包后才存在，源码运行时不检查以免误导
+            internal = (os.path.dirname(_web_index_path())
+                        if getattr(sys, 'frozen', False) else '')
+            diag.env(config_path=_default_rules_path(), internal_dir=internal)
+            diag.dump()
         try:
             window.evaluate_js('window.initApp && window.initApp()')
         except Exception:

@@ -25,10 +25,28 @@ def _fatal(msg):
 
 
 if __name__ == '__main__':
+    diag = None
     try:
+        from desensitize.diag import Diag
+        diag = Diag().begin()
+        diag.step('载入诊断模块')
+
         from desensitize.webapp import main
-        main()
+        diag.step('载入程序模块')
+
+        main(diag)          # 正常返回说明窗口已关闭
+        diag.step('窗口正常退出')
+        diag.dump()
     except Exception:
-        _fatal('程序启动失败：\n\n' + traceback.format_exc()
+        detail = traceback.format_exc()
+        if diag is not None:
+            diag.error('启动', detail)
+            diag.env()
+            log_path = diag.dump()
+        else:
+            log_path = ''
+        _fatal('程序启动失败：\n\n' + detail
+               + (f'\n\n诊断信息已写入：\n{log_path}' if log_path else '')
                + '\n\n若提示缺少 WebView2，请到微软官网搜索并安装 '
                  '"WebView2 Runtime"（Evergreen 版）后重试。')
+        raise SystemExit(1)
