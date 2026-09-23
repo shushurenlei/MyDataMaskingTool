@@ -294,4 +294,9 @@ def main():
         '离线批量脱敏工具', _web_index_path(), js_api=api,
         width=1120, height=820, min_size=(900, 640))
     api.set_window(window)
+    # 前端只靠 pywebviewready 事件不可靠：api 若在脚本执行前就已注入，
+    # 事件早在监听之前派发完，页面会一直空着。这里在页面加载完成后
+    # 由 Python 侧主动推一次初始化，与前端自身的判断互为双保险。
+    window.events.loaded += lambda: window.evaluate_js(
+        'window.initApp && window.initApp()')
     webview.start()

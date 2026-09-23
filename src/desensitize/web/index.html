@@ -148,14 +148,18 @@ const STATUS_LABEL = {ok:'成功', skipped:'跳过', failed:'失败'};
 
 // 注意：pywebview 注入的 api 有时在脚本执行前就已就绪，那样 pywebviewready
 // 事件早在监听之前就派发完了，页面会一直空着（路径框空白、表格无数据、
-// 提示不出现）。所以两种时序都要覆盖。
+// 提示不出现）。所以两种时序都要覆盖，Python 侧加载完成后也会主动调一次。
+let appReady = false;
 async function initApp() {
+  if (appReady) return;
   try {
     const path = await pywebview.api.get_default_rules_path();
     document.getElementById('rulesPath').value = path;
     await loadRules(true);
   } catch (e) {
     document.getElementById('rulesHint').textContent = '初始化失败：' + e;
+  } finally {
+    appReady = true;
   }
 }
 if (window.pywebview && window.pywebview.api) {
@@ -163,6 +167,14 @@ if (window.pywebview && window.pywebview.api) {
 } else {
   window.addEventListener('pywebviewready', initApp);
 }
+// 兜底：万一 api 始终没注入，也要让用户看到可操作的提示而不是一片空白
+setTimeout(() => {
+  if (!appReady) {
+    document.getElementById('rulesHint').textContent =
+      '界面初始化超时。请把 rules.json 放到程序同级 config 目录后重启；'
+      + '若始终如此，请把本窗口截图反馈（便于定位是本机环境问题）。';
+  }
+}, 4000);
 
 function renderRules() {
   const body = document.getElementById('rulesBody');
