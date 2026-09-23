@@ -141,8 +141,7 @@ class Api:
         能直接区分故障在哪一半。
         """
         if self._diag:
-            self._diag.step('前端初始化完成', detail=detail)
-            self._diag.dump()
+            self._diag.mark_reported()      # 一切正常 → 不产生诊断文件
         return True
 
     # ---- 映射 ----
@@ -339,7 +338,8 @@ def main(diag=None):
             internal = (os.path.dirname(_web_index_path())
                         if getattr(sys, 'frozen', False) else '')
             diag.env(config_path=_default_rules_path(), internal_dir=internal)
-            diag.dump()
+            # 不立即落盘：等前端回报，一切正常就不留文件
+            diag.arm_fallback()
         try:
             window.evaluate_js('window.initApp && window.initApp()')
         except Exception:

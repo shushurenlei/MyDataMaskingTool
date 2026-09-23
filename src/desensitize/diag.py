@@ -10,10 +10,12 @@
 import os
 import platform
 import sys
+import threading
 import traceback
 from datetime import datetime
 
 FILENAME = '启动诊断.txt'
+FALLBACK_SECONDS = 6.0   # 超过此时长仍未收到前端回报，判定界面卡住
 
 
 def app_dir():
@@ -64,6 +66,32 @@ class Diag:
         self.path = path or os.path.join(app_dir(), FILENAME)
         self.lines = []
         self.failed = False
+        self.reported = False     # 前端是否已回报初始化完成
+
+    def arm_fallback(self, timeout=FALLBACK_SECONDS):
+        """正常启动就不落盘，超时未收到前端回报才写文件。
+
+        目的是「正常使用时一个文件都不留」：否则本机测试过一遍再打包分发，
+        诊断文件里会带着运行者的路径信息一路发给别人。
+        而一旦界面卡住（前端初始化没跑起来），文件照样会出现，
+        排查能力不受影响。
+        """
+        timer = threading.Timer(timeout, self._dump_if_stuck)
+        timer.daemon = True
+        timer.start()
+
+    def mark_reported(self):
+        """前端已回报初始化完成 —— 一切正常，不留文件。"""
+        self.reported = True
+
+    def _dump_if_stuck(self):
+        if self.reported:
+            return
+        self.lines += ['',
+                       f'[警告] 前端在 {FALLBACK_SECONDS:.0f} 秒内未回报初始化结果，'
+                       '界面可能一直空白。',
+                       '        （若界面其实正常，可忽略本文件并删除）']
+        self.dump()
 
     def begin(self, version=''):
         """写入头部信息。"""
