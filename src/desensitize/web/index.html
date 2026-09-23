@@ -260,8 +260,12 @@ async function loadRules(silent) {
     tables = { rows: res.tables.rows || [], banks: res.tables.banks || [],
                others: res.tables.others || [] };
     const c = res.counts || {};
-    hint.textContent = `已加载：公司 ${c.rows || 0} · 银行账户 ${c.banks || 0}`
-                     + ` · 其他信息 ${c.others || 0}`;
+    const stat = `公司 ${c.rows || 0} · 银行账户 ${c.banks || 0} · 其他信息 ${c.others || 0}`;
+    hint.textContent = res.from_builtin
+      ? `已加载程序内置映射表（${stat}）。改完点「保存配置」会存到 `
+        + `程序同级 config 目录，之后启动优先用它。`
+      : `已加载你自己的配置（${stat}）。`;
+    if (res.from_builtin) document.getElementById('rulesPath').value = res.save_path;
     renderTabs();
     renderRules();
   } else {

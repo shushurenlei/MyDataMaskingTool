@@ -75,17 +75,19 @@ def _dlg(name):
     return getattr(webview, f'{name}_DIALOG')
 
 
-def _default_rules_path():
-    """默认映射配置：优先取「程序同级 config/rules.json」。
-
-    内审场景下映射表含真实公司名，不宜进代码仓库或随安装包分发，
-    因此把程序同级的配置放在首位 —— 用户单独放一份即可。
-    找不到再回落到打包时内置的那份（开发环境下两者是同一路径）。
-    """
-    external = os.path.join(_config_dir(), 'rules.json')
-    if os.path.exists(external):
-        return external
+def _builtin_rules_path():
+    """打包进程序的那份映射表（只读基准，随版本更新被覆盖）。"""
     return os.path.join(_base_dir(), 'config', 'rules.json')
+
+
+def _default_rules_path():
+    """界面路径框的初始值，同时也是「保存配置」的落点。
+
+    一律指向程序同级 config/rules.json —— 那是用户自己的那份，改完存下来
+    下次启动就会优先用它。内置的那份只作加载兜底，**不作为保存目标**：
+    写进 _internal 的话，下次覆盖安装就丢了。
+    """
+    return os.path.join(_config_dir(), 'rules.json')
 
 
 def _web_index_path():
@@ -158,21 +160,33 @@ class Api:
         return _default_rules_path()
 
     def load_rules(self, path):
-        """加载映射配置。文件不存在时返回 error + hint，由前端决定提示方式。"""
-        if not path or not os.path.exists(path):
-            return {
-                'error': f'映射配置文件不存在: {path}',
-                'hint': (f'未找到映射配置。把 rules.json 放到 {_config_dir()} 后重启即可；'
-                         f'也可点「选择文件」加载别处的配置，'
-                         f'或直接在下方表格录入后点「保存配置」新建一份。'),
-            }
+        """加载映射配置。
+
+        指定路径不存在时回落到打包内置的那份 —— 这样程序自带的映射表开箱
+        即用，而界面路径框仍指向用户自己的那份（「保存配置」写它）。
+        """
+        actual = path
+        if not actual or not os.path.exists(actual):
+            builtin = _builtin_rules_path()
+            if not os.path.exists(builtin):
+                return {
+                    'error': f'映射配置文件不存在: {path}',
+                    'hint': (f'未找到映射配置。可点「选择文件」加载已有的 rules.json，'
+                             f'或直接在下方表格录入后点「保存配置」新建一份'
+                             f'（会存到 {_config_dir()}）。'),
+                }
+            actual = builtin
         try:
-            self.tables, self.pan_alias_code = load_config(path)
+            self.tables, self.pan_alias_code = load_config(actual)
         except Exception as e:
             return {'error': str(e)}
-        _save_last(path)
+        if path and os.path.exists(path):
+            _save_last(path)      # 只记用户自己那份的路径，别把内置路径记进去
         return {'tables': self.tables,
-                'counts': {k: len(v) for k, v in self.tables.items()}}
+                'counts': {k: len(v) for k, v in self.tables.items()},
+                'loaded_from': actual,
+                'from_builtin': actual != path,
+                'save_path': path or _default_rules_path()}
 
     def save_config(self, path, tables_json):
         """保存三类映射表；tables_json 为 {'rows':[...], 'banks':[...], 'others':[...]}。"""
