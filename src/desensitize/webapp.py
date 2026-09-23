@@ -297,6 +297,13 @@ def main():
     # 前端只靠 pywebviewready 事件不可靠：api 若在脚本执行前就已注入，
     # 事件早在监听之前派发完，页面会一直空着。这里在页面加载完成后
     # 由 Python 侧主动推一次初始化，与前端自身的判断互为双保险。
-    window.events.loaded += lambda: window.evaluate_js(
-        'window.initApp && window.initApp()')
+    # 注意处理器必须返回 None —— pywebview 会把返回值收进 set，
+    # 返回 dict 之类的不可哈希对象会直接抛 TypeError。
+    def _push_init():
+        try:
+            window.evaluate_js('window.initApp && window.initApp()')
+        except Exception:
+            pass
+
+    window.events.loaded += _push_init
     webview.start()
