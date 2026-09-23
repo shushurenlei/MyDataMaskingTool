@@ -16,8 +16,8 @@ import webview
 from .batch import process_batch
 from .engine import Engine
 from .logger import Logger
-from .mapping import (GUI_COLUMNS, load_pan_alias_code, load_rows,
-                      rows_to_engine_rules)
+from .mapping import (BANK_COLUMNS, COMPANY_COLUMNS, OTHER_COLUMNS, TABLES,
+                      load_config, rows_to_engine_rules)
 
 
 def _base_dir():
@@ -120,7 +120,8 @@ class Api:
     """暴露给前端 JS 调用的接口（window.pywebview.api.xxx）。"""
 
     def __init__(self):
-        self.rows = []
+        # 三类映射表分开存：公司 / 银行账户 / 其他信息
+        self.tables = {k: [] for k in TABLES}
         self.pan_alias_code = {}   # 泛称→代表代号，随配置加载
         self.engine = None
         self.logger = None
@@ -166,23 +167,34 @@ class Api:
                          f'或直接在下方表格录入后点「保存配置」新建一份。'),
             }
         try:
-            self.rows = load_rows(path)
-            self.pan_alias_code = load_pan_alias_code(path)
+            self.tables, self.pan_alias_code = load_config(path)
         except Exception as e:
             return {'error': str(e)}
         _save_last(path)
-        return {'rows': self.rows}
+        return {'tables': self.tables,
+                'counts': {k: len(v) for k, v in self.tables.items()}}
 
-    def save_rules(self, path, rows_json):
-        rows = json.loads(rows_json) if isinstance(rows_json, str) else rows_json
+    def save_config(self, path, tables_json):
+        """保存三类映射表；tables_json 为 {'rows':[...], 'banks':[...], 'others':[...]}。"""
+        try:
+            incoming = (json.loads(tables_json) if isinstance(tables_json, str)
+                        else tables_json) or {}
+        except Exception as e:
+            return {'error': f'数据格式错误: {e}'}
+        tables = {k: list(incoming.get(k) or []) for k in TABLES}
         payload = {
-            'version': 3,
-            'columns': [c[1] for c in GUI_COLUMNS],
+            'version': 5,
+            'columns': {'rows': [c[1] for c in COMPANY_COLUMNS],
+                        'banks': [c[1] for c in BANK_COLUMNS],
+                        'others': [c[1] for c in OTHER_COLUMNS]},
             'match_mode': 'substring_case_insensitive',
             'ordering': 'alias_length_desc',
             'pan_alias_code': self.pan_alias_code,
-            'rows': rows,
-            'rules': rows_to_engine_rules(rows, self.pan_alias_code),
+            'rows': tables['rows'],
+            'banks': tables['banks'],
+            'others': tables['others'],
+            'rules': rows_to_engine_rules(tables['rows'], self.pan_alias_code,
+                                          tables['banks'], tables['others']),
         }
         try:
             # 打包后的程序同级没有 config 目录（映射表不随包分发），
@@ -194,6 +206,7 @@ class Api:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
         except Exception as e:
             return {'error': str(e)}
+        self.tables = tables
         _save_last(path)
         return {'ok': True}
 
@@ -234,7 +247,9 @@ class Api:
 
     # ---- 批量脱敏 ----
     def start_desensitize(self, input_path, output_dir):
-        self.engine = Engine(rows_to_engine_rules(self.rows, self.pan_alias_code))
+        self.engine = Engine(rows_to_engine_rules(
+            self.tables['rows'], self.pan_alias_code,
+            self.tables['banks'], self.tables['others']))
         self.logger = Logger()
         started = datetime.now()   # 本次运行的时间戳，用作日志文件名
 

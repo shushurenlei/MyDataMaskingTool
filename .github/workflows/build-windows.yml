@@ -25,11 +25,39 @@ jobs:
       - name: 跑单元测试
         run: python -m unittest discover -s tests -v
 
-      # 用 ASCII 名打包，再由下一步改成中文名。
-      # runner 的 cmd 默认代码页不确定，命令行里直接带中文有乱码风险。
+      # 映射表从 GitHub Secret 注入，仓库里不放明文。
+# 未配置 Secret 时自动跳过，产物就不含映射表（解压后自己放 config\ 亦可）。
+      - name: 注入映射表（未配置 Secret 则跳过）
+        shell: pwsh
+        env:
+          RULES_JSON: ${{ secrets.RULES_JSON }}
+        run: |
+          if ($env:RULES_JSON) {
+            New-Item -ItemType Directory -Force -Path 'config' | Out-Null
+            [System.IO.File]::WriteAllText(
+              "$PWD\config\rules.json", $env:RULES_JSON,
+              (New-Object System.Text.UTF8Encoding $false))
+            Write-Host "已从 Secret 注入映射表（$($env:RULES_JSON.Length) 字符）"
+          } else {
+            Write-Host "未配置 RULES_JSON Secret，产物将不含映射表"
+          }
+
+      # 用 pwsh 拼参数：映射表存在才加 --add-data，否则 PyInstaller 会因
+      # 找不到文件直接报错。
       - name: PyInstaller 打包
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name DesensitizeTool --paths src --add-data "src\desensitize\web;web" --collect-all webview --hidden-import clr main.py
-        shell: cmd
+        shell: pwsh
+        run: |
+          $a = @('--noconfirm','--clean','--onedir','--windowed',
+                 '--name','DesensitizeTool','--paths','src',
+                 '--add-data','src\desensitize\web;web',
+                 '--collect-all','webview','--hidden-import','clr')
+          if (Test-Path 'config\rules.json') {
+            $a += @('--add-data','config\rules.json;config')
+            Write-Host '打包时包含映射表'
+          }
+          $a += 'main.py'
+          & pyinstaller @a
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 改回中文名
         shell: pwsh

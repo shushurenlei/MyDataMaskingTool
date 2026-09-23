@@ -32,6 +32,10 @@ tbody tr{cursor:pointer}
 tbody tr:hover{background:#eff6ff}
 tbody tr.selected{background:#dbeafe}
 .scroll{max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.tabs{display:flex;gap:4px;margin:10px 0 0;border-bottom:1px solid var(--border)}
+.tab{padding:6px 14px;border:1px solid var(--border);border-bottom:none;border-radius:6px 6px 0 0;background:#f8fafc;color:var(--muted);cursor:pointer;font-size:13px;font-family:inherit}
+.tab:hover{background:#f1f5f9}
+.tab.active{background:#fff;color:var(--primary);font-weight:600;position:relative;top:1px}
 .progress{height:16px;background:#e2e8f0;border-radius:8px;overflow:hidden;margin-top:6px;position:relative}
 .progress>div{height:100%;background:linear-gradient(90deg,var(--primary),#3b82f6);width:0;transition:width .2s}
 .progress span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;font-weight:600}
@@ -56,17 +60,18 @@ tbody tr.selected{background:#dbeafe}
   <h1>离线批量脱敏工具</h1>
 
   <div class="card">
-    <h2>① 映射配置（双击行编辑，公司名称+公司简称均作为匹配源）</h2>
+    <h2>① 映射配置（三类内容分开管理，双击行编辑）</h2>
     <div class="row">
       <input type="text" id="rulesPath" placeholder="映射文件路径">
       <button class="btn btn-sm" onclick="chooseRules()">选择</button>
       <button class="btn btn-sm" onclick="loadRules()">加载</button>
-      <button class="btn btn-sm btn-primary" onclick="saveRules()">保存配置</button>
+      <button class="btn btn-sm btn-primary" onclick="saveConfig()">保存配置</button>
     </div>
     <div class="muted" id="rulesHint" style="margin:6px 0">正在加载映射配置…</div>
+    <div class="tabs" id="rulesTabs"></div>
     <div class="scroll">
       <table id="rulesTable">
-        <thead><tr><th style="width:42px">序号</th><th>公司名称</th><th>公司简称</th><th>代号</th><th>备注</th></tr></thead>
+        <thead><tr id="rulesHead"></tr></thead>
         <tbody id="rulesBody"></tbody>
       </table>
     </div>
@@ -126,11 +131,7 @@ tbody tr.selected{background:#dbeafe}
 <div class="modal-overlay" id="editModal">
   <div class="modal">
     <h3 id="modalTitle">映射行</h3>
-    <label>序号</label><input type="text" id="f_seq">
-    <label>公司名称</label><input type="text" id="f_full">
-    <label>公司简称（多个用 / 分隔）</label><input type="text" id="f_short">
-    <label>代号</label><input type="text" id="f_code">
-    <label>备注</label><input type="text" id="f_note">
+    <div id="modalFields"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal()">取消</button>
       <button class="btn btn-primary" onclick="submitModal()">确定</button>
@@ -139,12 +140,25 @@ tbody tr.selected{background:#dbeafe}
 </div>
 
 <script>
-let rows = [];
+// 三类映射表各自的列定义，与后端 mapping.py 的 *_COLUMNS 保持一致。
+// 分开管理：早先把银行账号、地址、人名全塞进公司表，混排后根本看不出哪行是什么。
+const TABLE_SPECS = {
+  rows:   { name: '公司映射', cols: [['seq','序号'],['full','公司名称'],
+                                     ['short','公司简称'],['code','代号'],['note','备注']] },
+  banks:  { name: '银行账户', cols: [['seq','序号'],['account','银行账号'],
+                                     ['bank','开户行'],['code','代号'],['note','备注']] },
+  others: { name: '其他信息', cols: [['seq','序号'],['text','内容'],
+                                     ['kind','类型'],['code','代号'],['note','备注']] },
+};
+let tables = { rows: [], banks: [], others: [] };
+let currentTab = 'rows';
 let selectedIndex = -1;
 let editIndex = -1;  // -1 新增
 
-const COLS = ['seq','full','short','code','note'];
 const STATUS_LABEL = {ok:'成功', skipped:'跳过', failed:'失败'};
+
+function spec() { return TABLE_SPECS[currentTab]; }
+function curRows() { return tables[currentTab]; }
 
 // 注意：pywebview 注入的 api 有时在脚本执行前就已就绪，那样 pywebviewready
 // 事件早在监听之前就派发完了，页面会一直空着（路径框空白、表格无数据、
@@ -180,21 +194,44 @@ setTimeout(() => {
   }
 }, 4000);
 
+function renderTabs() {
+  const el = document.getElementById('rulesTabs');
+  el.innerHTML = '';
+  Object.entries(TABLE_SPECS).forEach(([k, s]) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (k === currentTab ? ' active' : '');
+    b.textContent = `${s.name} (${tables[k].length})`;
+    b.onclick = () => switchTab(k);
+    el.appendChild(b);
+  });
+}
+
+function switchTab(k) {
+  currentTab = k;
+  selectedIndex = -1;
+  renderTabs();
+  renderRules();
+}
+
 function renderRules() {
+  const cols = spec().cols;
+  document.getElementById('rulesHead').innerHTML =
+    cols.map(([, label]) => `<th>${label}</th>`).join('');
   const body = document.getElementById('rulesBody');
   body.innerHTML = '';
-  rows.forEach((r, i) => {
+  curRows().forEach((r, i) => {
     const tr = document.createElement('tr');
     tr.onclick = () => selectRow(i);
     tr.ondblclick = () => editRow(i);
-    COLS.forEach(c => {
+    cols.forEach(([k]) => {
       const td = document.createElement('td');
-      td.textContent = r[c] || '';
+      td.textContent = r[k] || '';
       tr.appendChild(td);
     });
     body.appendChild(tr);
   });
-  document.getElementById('rulesCount').textContent = `共 ${rows.length} 行`;
+  document.getElementById('rulesCount').textContent =
+    `${spec().name} 共 ${curRows().length} 行`;
 }
 
 function selectRow(i) {
@@ -214,51 +251,72 @@ async function loadRules(silent) {
   const res = await pywebview.api.load_rules(path);
   const hint = document.getElementById('rulesHint');
   if (res && res.error) {
-    // 启动时默认路径不存在属于正常情况（映射表不随包分发），只提示不弹窗
+    // 启动时默认路径不存在属于正常情况（映射表可能不随包分发），只提示不弹窗
     hint.textContent = silent ? (res.hint || res.error) : '';
     if (!silent) alert('加载失败: ' + res.error);
     return;
   }
-  hint.textContent = '';
-  if (res && res.rows) { rows = res.rows; renderRules(); }
+  if (res && res.tables) {
+    tables = { rows: res.tables.rows || [], banks: res.tables.banks || [],
+               others: res.tables.others || [] };
+    const c = res.counts || {};
+    hint.textContent = `已加载：公司 ${c.rows || 0} · 银行账户 ${c.banks || 0}`
+                     + ` · 其他信息 ${c.others || 0}`;
+    renderTabs();
+    renderRules();
+  } else {
+    hint.textContent = '';
+  }
 }
 
-// 新增行的默认序号：现有最大数字序号 +1。非数字/空序号忽略，
+// 新增行的默认序号：当前表内最大数字序号 +1。非数字/空序号忽略，
 // 填进输入框后仍可手动改。删除中间行不会回填空缺。
 function nextSeq() {
-  const nums = rows.map(r => parseInt(r.seq, 10)).filter(n => !isNaN(n));
+  const nums = curRows().map(r => parseInt(r.seq, 10)).filter(n => !isNaN(n));
   return String(nums.length ? Math.max(...nums) + 1 : 1);
 }
 
-function addRow() { editIndex = -1; openModal('新增映射行', { seq: nextSeq() }); }
-function editRow(i) { editIndex = i; openModal('编辑映射行', rows[i]); }
+function addRow() { editIndex = -1; openModal('新增' + spec().name + '行', { seq: nextSeq() }); }
+function editRow(i) { editIndex = i; openModal('编辑' + spec().name + '行', curRows()[i]); }
 
 function openModal(title, r) {
   document.getElementById('modalTitle').textContent = title;
-  COLS.forEach(c => document.getElementById('f_'+c).value = r[c] || '');
+  const box = document.getElementById('modalFields');
+  box.innerHTML = '';
+  spec().cols.forEach(([k, label]) => {
+    const lab = document.createElement('label');
+    lab.textContent = label;
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.id = 'f_' + k;
+    inp.value = r[k] || '';
+    box.appendChild(lab);
+    box.appendChild(inp);
+  });
   document.getElementById('editModal').classList.add('show');
 }
 function closeModal() { document.getElementById('editModal').classList.remove('show'); }
 
 function submitModal() {
   const r = {};
-  COLS.forEach(c => r[c] = document.getElementById('f_'+c).value.trim());
+  spec().cols.forEach(([k]) => r[k] = document.getElementById('f_' + k).value.trim());
   if (!Object.values(r).some(v => v)) { alert('至少填写一个字段'); return; }
-  if (editIndex === -1) rows.push(r); else rows[editIndex] = r;
-  closeModal(); renderRules();
+  if (editIndex === -1) curRows().push(r); else curRows()[editIndex] = r;
+  closeModal(); renderTabs(); renderRules();
 }
 
 function delRow() {
   if (selectedIndex < 0) { alert('请先选中要删除的行'); return; }
-  rows.splice(selectedIndex, 1); selectedIndex = -1; renderRules();
+  curRows().splice(selectedIndex, 1);
+  selectedIndex = -1;
+  renderTabs(); renderRules();
 }
 
-async function saveRules() {
-  const p = await pywebview.api.pick_save_json();
-  if (!p) return;
-  const res = await pywebview.api.save_rules(p, JSON.stringify(rows));
+async function saveConfig() {
+  const p = document.getElementById('rulesPath').value;
+  if (!p) { alert('请先指定映射文件路径'); return; }
+  const res = await pywebview.api.save_config(p, JSON.stringify(tables));
   if (res && res.ok) {
-    document.getElementById('rulesPath').value = p;
     alert('已保存: ' + p);
   } else if (res && res.error) {
     alert('保存失败: ' + res.error);
@@ -279,7 +337,8 @@ async function startDesensitize() {
   const input = document.getElementById('inputPath').value;
   const output = document.getElementById('outputDir').value;
   if (!input || !output) { alert('请选择输入与输出目录'); return; }
-  if (!rows.length) { alert('请先加载或录入映射配置'); return; }
+  const total = tables.rows.length + tables.banks.length + tables.others.length;
+  if (!total) { alert('请先加载或录入映射配置'); return; }
   document.getElementById('runBtn').disabled = true;
   document.getElementById('runStatus').textContent = '处理中...';
   document.getElementById('logBody').innerHTML = '';

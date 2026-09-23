@@ -80,39 +80,43 @@ def parse_companies(rows):
 
 
 def parse_banks(rows):
-    """表1：账号 -> ****，开户行写进备注（仅作人工对照，不参与替换）。"""
+    """表1：银行账户 -> {seq, account, bank, code, note}。
+
+    开户行只作对照信息存在 bank 字段，不参与替换。
+    """
     out = []
     for i, row in enumerate(data_rows(rows), 1):
         account, bank = cell(row, 0), cell(row, 1)
         if not account:
             continue
-        out.append({'seq': f'B{i}', 'full': account, 'short': '',
-                    'code': MASK, 'note': f'银行账号 · {bank}'})
+        out.append({'seq': str(i), 'account': account, 'bank': bank,
+                    'code': MASK, 'note': ''})
     return out
 
 
 def parse_others(rows):
-    """表2：每行的地址、法定代表人、电话各拆成一条。
+    """表2：地址 / 法定代表人 / 电话 -> {seq, text, kind, code, note}。
 
     只对第二列按 "/" 拆分（地址列本身可能含 "/"，不能拆）。
     """
     out, seen = [], set()
 
-    def add(text, kind, note_extra=''):
+    def add(text, kind):
         text = (text or '').strip()
         if not text or text in seen:
             return
         seen.add(text)
-        out.append({'seq': f'O{len(out) + 1}', 'full': text, 'short': '',
-                    'code': MASK, 'note': f'{kind}{note_extra}'})
+        out.append({'seq': str(len(out) + 1), 'text': text, 'kind': kind,
+                    'code': MASK, 'note': ''})
 
     for row in data_rows(rows):
         add(cell(row, 0), '地址')
         person_cell = cell(row, 1)
         if not person_cell:
             continue
-        parts = [p.strip() for p in person_cell.split('/') if p.strip()]
-        for p in parts:
+        for p in (x.strip() for x in person_cell.split('/')):
+            if not p:
+                continue
             # 电话判据：去掉常见分隔符后是纯数字
             digits = p.replace('-', '').replace(' ', '')
             add(p, '电话' if digits.isdigit() else '法定代表人')
@@ -130,8 +134,6 @@ def main():
     banks = parse_banks(tables[1])
     others = parse_others(tables[2])
 
-    rows = companies + banks + others
-
     # 保留原有的泛称归属表（一个简称横跨多行、代号不同时的代表代号）
     pan = {}
     if os.path.exists(OUT):
@@ -145,24 +147,32 @@ def main():
     from desensitize.mapping import rows_to_engine_rules   # noqa: E402
 
     payload = {
-        'version': 4,
+        'version': 5,
         'pan_alias_code': pan,
         'source': os.path.basename(SRC),
-        'columns': ['序号', '公司名称', '公司简称', '代号', '备注'],
+        'columns': {
+            'rows': ['序号', '公司名称', '公司简称', '代号', '备注'],
+            'banks': ['序号', '银行账号', '开户行', '代号', '备注'],
+            'others': ['序号', '内容', '类型', '代号', '备注'],
+        },
         'match_mode': 'substring_case_insensitive',
         'ordering': 'alias_length_desc',
         'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'rows': rows,
-        'rules': rows_to_engine_rules(rows, pan),
+        # 三类内容各用一张表，混在一张里根本看不出哪行是什么
+        'rows': companies,
+        'banks': banks,
+        'others': others,
+        'rules': rows_to_engine_rules(companies, pan, banks, others),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
-    print(f'公司行 {len(companies)} 条')
+    print(f'公司映射 {len(companies)} 条')
     print(f'银行账户 {len(banks)} 条  -> {MASK}')
     print(f'其他信息 {len(others)} 条  -> {MASK}')
-    print(f'合计 {len(rows)} 行，展开别名 {len(payload["rules"])} 个')
+    print(f'合计 {len(companies) + len(banks) + len(others)} 行，'
+          f'展开别名 {len(payload["rules"])} 个')
     print(f'已写入 {OUT}')
 
 

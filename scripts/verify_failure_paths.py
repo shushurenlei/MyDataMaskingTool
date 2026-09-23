@@ -17,7 +17,7 @@ import desensitize.webapp as webapp                     # noqa: E402
 from desensitize.batch import process_batch             # noqa: E402
 from desensitize.engine import Engine                   # noqa: E402
 from desensitize.logger import Logger                   # noqa: E402
-from desensitize.mapping import load_rows, rows_to_engine_rules  # noqa: E402
+from desensitize.mapping import load_config, rows_to_engine_rules  # noqa: E402
 
 SRC = '/tmp/fail_docs'
 OUT = '/tmp/fail_out'
@@ -46,8 +46,9 @@ def build_fixtures():
 
 
 def engine():
-    return Engine(rows_to_engine_rules(load_rows(
-        os.path.join(HERE, '..', 'config', 'rules.json'))))
+    tables, pan = load_config(os.path.join(HERE, '..', 'config', 'rules.json'))
+    return Engine(rows_to_engine_rules(tables['rows'], pan,
+                                       tables['banks'], tables['others']))
 
 
 def show(title, logger):
@@ -98,7 +99,7 @@ def main():
 
     api = webapp.Api()
     api.set_window(FakeWindow())
-    api.rows = load_rows(RULES)
+    api.tables, api.pan_alias_code = load_config(RULES)
     api.start_desensitize('/tmp/不存在的目录', OUT)
     time.sleep(1.5)
     print('--- 场景4 GUI 整批失败 ---')
@@ -109,7 +110,7 @@ def main():
 
     # 场景 5：GUI 单文件失败混在一批里 -> 走 onDone，failed 计入汇总并落盘
     calls.clear()
-    api.rows = load_rows(RULES)
+    api.tables, api.pan_alias_code = load_config(RULES)
     api.start_desensitize(SRC, OUT)
     time.sleep(2.5)
     print('--- 场景5 GUI 混合批次 ---')
