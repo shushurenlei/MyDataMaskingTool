@@ -2,6 +2,9 @@
 # 映射表含真实公司全名，本工具的存在意义就是防泄露，不能进代码仓库
 config/rules.json
 脱敏工具映射表和需求文档.docx
+# v2 需求文档含真实银行账号、法人姓名、手机号，比公司名更敏感
+脱敏工具映射表v2.docx
+*.docx
 # 映射表解析报告与早期样例脚本，内容＝映射表衍生物
 docs/conflicts.md
 scripts/make_samples.py
