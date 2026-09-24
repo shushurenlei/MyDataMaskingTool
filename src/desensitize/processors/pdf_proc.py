@@ -134,8 +134,7 @@ class PdfProcessor(Processor):
             for span in plan['spans']:
                 page.add_redact_annot(pymupdf.Rect(span['bbox']))
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE)
-        for plan in plans:
-            self._draw(page, plan)
+        self._paint(page, plans)
         return sum(plan['hits'] for plan in plans)
 
     def _plan_block(self, page, blk_lines, engine, left_edge):
@@ -225,44 +224,75 @@ class PdfProcessor(Processor):
             return max(0.0, page.rect.width / 2 - width / 2)
         return bbox[0]
 
-    def _draw(self, page, plan):
-        """按方案绘制；溢出时退回各 span 的原始横向位置。"""
-        if plan.get('whole'):
-            self._draw_whole(page, plan)
+    def _paint(self, page, plans):
+        """用 TextWriter 绘制全部方案。
+
+        不能用 insert_text：系统里若有同名字体（macOS 的 china-s 会落到
+        Heiti），它会改用系统字体绘制，而 Font.text_length 的度量走 MuPDF
+        内置字体 —— 两者对 ASCII 的宽度定义差约 40%（全角 vs 半角），
+        于是「算出来的落点」和「实际画到哪」对不上，含 ASCII 的代号
+        （NK公司、X-金…）会挤到后文。TextWriter 用同一个 Font 对象度量与
+        绘制，两者必然一致，字体会嵌进 PDF，跨平台结果也相同。
+        """
+        writers = {}                       # 颜色 -> TextWriter（同色共用）
+        for plan in plans:
+            if plan.get('whole'):
+                self._paint_whole(page, plan)
+            else:
+                self._paint_line(page, plan, writers)
+        for color, tw in writers.items():
+            try:
+                tw.write_text(page, color=color)
+            except Exception:
+                pass
+
+    def _paint_line(self, page, plan, writers):
+        """按方案逐段追加文本；溢出时退回各 span 的原始横向位置。"""
+        first = plan['items'][0]['span'] if plan['items'] else None
+        if first is None:
             return
+        color = pymupdf.sRGB_to_pdf(first.get('color', 0))
+        tw = writers.get(color)
+        if tw is None:
+            tw = writers[color] = pymupdf.TextWriter(page.rect)
         x = plan['start_x']
         for item in plan['items']:
             span = item['span']
             if plan['overflow']:
-                self._write(page, span['bbox'][0], span, item['text'])
+                self._append(tw, span['bbox'][0], span, item['text'])
             else:
                 x += item['gap']
-                x += self._write(page, x, span, item['text'])
+                x += self._append(tw, x, span, item['text'])
 
     @staticmethod
-    def _draw_whole(page, plan):
-        """整块重排：交给 insert_textbox 自动断行。"""
+    def _append(tw, x, span, text):
+        """把文本分段追加进 TextWriter，返回实际推进的宽度。"""
+        if not text:
+            return 0.0
+        size = span['size']
+        origin = span.get('origin') or (span['bbox'][0], span['bbox'][3])
+        end = x
+        for name, chunk in _segments(text):
+            try:
+                tw.append((end, origin[1]), chunk, font=_font(name),
+                          fontsize=size)
+            except Exception:
+                pass
+            end += _font(name).text_length(chunk, size)
+        return end - x
+
+    @staticmethod
+    def _paint_whole(page, plan):
+        """整块重排：交给 insert_textbox 自动断行。
+
+        这条分支只在命中跨越行边界时走（长地址被换行切断）。insert_textbox
+        不接受 Font 对象、断行宽度按系统字体算，因此块内排版可能与原文有
+        细微差异 —— 但它能自动断行，且处理完还有 search_for 复查兜底，
+        宁可排版有差也不能漏替换。
+        """
         try:
             page.insert_textbox(plan['rect'], plan['text'], fontname=CJK_FONT,
                                 fontsize=plan['size'], color=plan['color'],
                                 align=0)
         except Exception:
             pass
-
-    @staticmethod
-    def _write(page, x, span, text):
-        """在 span 原位分段插入文本，返回实际推进的宽度。"""
-        if not text:
-            return 0.0
-        size = span['size']
-        origin = span.get('origin') or (span['bbox'][0], span['bbox'][3])
-        color = pymupdf.sRGB_to_pdf(span.get('color', 0))
-        end = x
-        for name, chunk in _segments(text):
-            try:
-                page.insert_text((end, origin[1]), chunk, fontname=name,
-                                 fontsize=size, color=color)
-            except Exception:
-                pass
-            end += _font(name).text_length(chunk, size)
-        return end - x

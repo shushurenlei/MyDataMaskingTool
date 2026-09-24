@@ -89,14 +89,19 @@ def make_txt(lines):
 
 def make_pdf(lines):
     doc = pymupdf.open()
-    page = doc.new_page()
+    page = doc.new_page(width=780, height=900)
+    font = pymupdf.Font('china-s')
     y = 50
     for ln in lines:
-        if y > 780:                       # 超出页高另起一页
-            page = doc.new_page()
+        if y > 850:                       # 超出页高另起一页
+            page = doc.new_page(width=780, height=900)
             y = 50
-        page.insert_text((60, y), ln, fontname='china-s', fontsize=10)
-        y += 20
+        # 用 TextWriter 而非 insert_text：后者在系统有同名字体时按系统字体
+        # 绘制并按页宽静默丢字符，文本层截断后残留检查就失真了
+        tw = pymupdf.TextWriter(page.rect)
+        tw.append((40, y), ln, font=font, fontsize=10)
+        tw.write_text(page)
+        y += 18
     doc.save(os.path.join(OUT, '调研报告.pdf'))
 
 
