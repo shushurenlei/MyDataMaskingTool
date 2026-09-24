@@ -28,7 +28,8 @@ if __name__ == '__main__':
     diag = None
     try:
         from desensitize.diag import Diag
-        diag = Diag().begin()
+        from desensitize.version import VERSION
+        diag = Diag().begin(version=VERSION)
         diag.step('载入诊断模块')
 
         from desensitize.webapp import main

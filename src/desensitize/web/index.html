@@ -57,7 +57,7 @@ tbody tr.selected{background:#dbeafe}
 </head>
 <body>
 <div class="container">
-  <h1>离线批量脱敏工具</h1>
+  <h1>离线批量脱敏工具 <span id="verTag" style="font-size:13px;color:var(--muted);font-weight:400"></span></h1>
 
   <div class="card">
     <h2>① 映射配置（三类内容分开管理，双击行编辑）</h2>
@@ -172,6 +172,9 @@ async function initApp() {
   try {
     const path = await pywebview.api.get_default_rules_path();
     document.getElementById('rulesPath').value = path;
+    try {
+      document.getElementById('verTag').textContent = await pywebview.api.get_version();
+    } catch (_) {}
     await loadRules(true);
     // 回报给后端写进诊断日志：有这条说明 api 通道是通的
     await pywebview.api.report_ready('映射配置路径 = ' + path);

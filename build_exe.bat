@@ -37,7 +37,8 @@ if not exist "dist\脱敏工具\logs" mkdir "dist\脱敏工具\logs"
 if not exist "dist\脱敏工具\logs\.keep" type nul > "dist\脱敏工具\logs\.keep"
 
 echo === 4. 完成 ===
-echo 产物目录: dist\脱敏工具\
+for /f "delims=" %%v in ('python -c "import sys;sys.path.insert(0,'src');from desensitize.version import VERSION;print(VERSION)"') do set VER=%%v
+echo 产物目录: dist\脱敏工具\   (版本 %VER%)
 echo   把 rules.json 放进 dist\脱敏工具\config\ 即可使用（无需先运行程序）
 echo   脱敏日志会自动写到 dist\脱敏工具\logs\（年月日_时分秒.csv）
 echo 若要对外分发，先把 config\rules.json 删掉

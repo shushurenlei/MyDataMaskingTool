@@ -25,6 +25,15 @@ jobs:
       - name: 跑单元测试
         run: python -m unittest discover -s tests -v
 
+      # 版本号唯一来源是 src/desensitize/version.py，程序标题与诊断文件也读它
+      - name: 读取版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $v = python -c "import sys; sys.path.insert(0,'src'); from desensitize.version import VERSION; print(VERSION)"
+          "VERSION=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "版本号: $v"
+
       # 映射表从 GitHub Secret 注入，仓库里不放明文。
 # 未配置 Secret 时自动跳过，产物就不含映射表（解压后自己放 config\ 亦可）。
       - name: 注入映射表（未配置 Secret 则跳过）
@@ -84,6 +93,6 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: 脱敏工具-windows
+          name: 脱敏工具-${{ steps.ver.outputs.VERSION }}-windows
           path: dist/脱敏工具/
           if-no-files-found: error

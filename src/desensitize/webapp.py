@@ -18,6 +18,7 @@ from .engine import Engine
 from .logger import Logger
 from .mapping import (BANK_COLUMNS, COMPANY_COLUMNS, OTHER_COLUMNS, TABLES,
                       load_config, rows_to_engine_rules)
+from .version import VERSION
 
 
 def _base_dir():
@@ -135,6 +136,10 @@ class Api:
 
     def set_diag(self, diag):
         self._diag = diag
+
+    @staticmethod
+    def get_version():
+        return VERSION
 
     def report_ready(self, detail=''):
         """前端初始化完成后回报，写进诊断日志。
@@ -348,7 +353,7 @@ def main(diag=None):
     api = Api()
     api.set_diag(diag)
     window = webview.create_window(
-        '离线批量脱敏工具', _web_index_path(), js_api=api,
+        f'离线批量脱敏工具 {VERSION}', _web_index_path(), js_api=api,
         width=1120, height=820, min_size=(900, 640))
     api.set_window(window)
     if diag:
