@@ -21,6 +21,8 @@ pyinstaller --noconfirm --clean --onedir --windowed ^
   --paths src ^
   --add-data "src\desensitize\web;web" ^
   --collect-all webview ^
+  --collect-all pythonnet ^
+  --collect-all clr_loader ^
   --collect-data jieba ^
   --hidden-import clr ^
   main.py
