@@ -72,7 +72,7 @@ jobs:
         run: |
           APP="out_pkg/脱敏工具.app"
           mkdir -p "$APP/Contents/MacOS/config" "$APP/Contents/MacOS/logs" "$APP/Contents/Resources"
-          cp tauri-app/src-tauri/target/release/desensitize-tool "$APP/Contents/MacOS/脱敏工具"
+          cp tauri-app/src-tauri/target/release/desensitize-tool "$APP/Contents/MacOS/desensitize-tool"
           cp config/rules.example.json config/说明.txt "$APP/Contents/MacOS/config/"
           cat > "$APP/Contents/Info.plist" << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -84,12 +84,13 @@ jobs:
             <key>CFBundleIdentifier</key><string>com.audit.desensitize-tool</string>
             <key>CFBundleVersion</key><string>3.0.0</string>
             <key>CFBundleShortVersionString</key><string>3.0.0</string>
-            <key>CFBundleExecutable</key><string>脱敏工具</string>
+            <key>CFBundleExecutable</key><string>desensitize-tool</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict>
           </plist>
           EOF
+          codesign --force --deep --sign - "$APP"
           du -sh "$APP"
 
       - name: 上传构建产物
