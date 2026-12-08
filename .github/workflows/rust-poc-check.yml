@@ -33,7 +33,7 @@ jobs:
 
       - name: 运行单元测试（含中文 PDF 擦除与 jieba-rs 人名）
         working-directory: rust-poc
-        run: cargo test --release -- --nocapture
+        run: cargo test -- --nocapture
 
       - name: 编译 Release 并输出体积
         working-directory: rust-poc
