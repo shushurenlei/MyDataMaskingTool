@@ -17,7 +17,11 @@ from .batch import process_batch
 from .engine import Engine
 from .logger import Logger
 from .mapping import (BANK_COLUMNS, COMPANY_COLUMNS, OTHER_COLUMNS, TABLES,
-                      load_config, rows_to_engine_rules)
+                      load_config, rules_for_level, rows_to_engine_rules)
+from .ner import NameMasker
+from .processors.xlsx_proc import inspect_xlsx_headers
+from .reversible import (SensitiveMasker, build_restore_engine, load_key_file,
+                         save_key_file)
 from .version import VERSION
 
 
@@ -264,13 +268,40 @@ class Api:
             file_types=['CSV (*.csv)'])
         return self._pick_result(r)
 
-    # ---- 批量脱敏 ----
-    def start_desensitize(self, input_path, output_dir):
-        self.engine = Engine(rows_to_engine_rules(
-            self.tables['rows'], self.pan_alias_code,
-            self.tables['banks'], self.tables['others']))
+    # ---- 批量脱敏 / 一级自定义 / 一键还原 ----
+    def inspect_xlsx_columns(self, path):
+        """读取 xlsx 表头列名，供一级保密按列配置脱敏策略。"""
+        if not path or not os.path.isfile(path) or not path.lower().endswith('.xlsx'):
+            return {'headers': []}
+        try:
+            return {'headers': inspect_xlsx_headers(path)}
+        except Exception as e:
+            return {'headers': [], 'error': str(e)}
+
+    def start_desensitize(self, input_path, output_dir, options=None):
+        opts = options if isinstance(options, dict) else {}
+        level = int(opts.get('level', 2))
+        enable_ner = bool(opts.get('enable_ner', level in (1, 2)))
+        whitelist = [w.strip() for w in (opts.get('whitelist') or []) if w.strip()]
+
+        rules = rules_for_level(self.tables, self.pan_alias_code, level=level)
+        sensitive_masker = None
+        if level == 1:
+            builtins = opts.get('builtins')
+            custom_fields = opts.get('custom_fields') or []
+            sensitive_masker = SensitiveMasker(
+                enabled_builtins=builtins, custom_fields=custom_fields)
+        name_masker = (NameMasker(whitelist=whitelist)
+                       if (level in (1, 2) and enable_ner) else None)
+
+        self.engine = Engine(
+            rules, sensitive_masker=sensitive_masker, name_masker=name_masker)
+        col_rules = opts.get('column_rules') or {}
+        if level == 1 and isinstance(col_rules, dict) and col_rules:
+            self.engine.column_rules = col_rules
+
         self.logger = Logger()
-        started = datetime.now()   # 本次运行的时间戳，用作日志文件名
+        started = datetime.now()   # 本次运行的时间戳，用作日志与钥匙文件名
 
         def cb(done, total, f):
             rec = self.logger.records[-1] if self.logger.records else None
@@ -288,9 +319,78 @@ class Api:
             # 无论整批是否中断，已产生的记录都落盘（失败时更要留痕）
             summary = self.logger.summary()
             summary['log_path'] = self._save_log(started)
+            if level == 1:
+                summary['key_path'] = self._save_key(
+                    output_dir, started, input_path)
             if error:
                 summary['error'] = error
             handler = 'onFail' if error else 'onDone'
+            self._window.evaluate_js(
+                f"window.{handler}(" +
+                json.dumps(summary, ensure_ascii=False) + ")")
+
+        threading.Thread(target=work, daemon=True).start()
+        return {'started': True}
+
+    def _save_key(self, output_dir, started, input_path):
+        """一级保密完成后在输出目录生成还原钥匙 JSON。"""
+        if not self.engine:
+            return ''
+        key_map = self.engine.export_key_map()
+        if not key_map:
+            return ''
+        try:
+            os.makedirs(output_dir, exist_ok=True)
+            base = started.strftime('%Y%m%d_%H%M%S')
+            path = os.path.join(output_dir, f'还原钥匙_{base}.json')
+            save_key_file(path, key_map, meta={'source': input_path, 'level': 1})
+            return path
+        except Exception:
+            return ''
+
+    def restore_text(self, key_path, text):
+        """使用还原钥匙直接还原一段文本（如 AI 分析结果）。"""
+        if not key_path or not os.path.exists(key_path):
+            return {'error': '请先选择有效的还原钥匙文件'}
+        try:
+            key_map = load_key_file(key_path)
+            eng = build_restore_engine(key_map)
+            return {'text': eng.apply(text or ''),
+                    'hits': eng.hit_count(text or '')}
+        except Exception as e:
+            return {'error': str(e)}
+
+    def start_restore(self, key_path, input_path, output_dir):
+        """使用还原钥匙批量还原文件/文件夹（支持 docx/xlsx/pdf/txt）。"""
+        if not key_path or not os.path.exists(key_path):
+            return {'error': '请先选择有效的还原钥匙文件'}
+        try:
+            key_map = load_key_file(key_path)
+            restore_eng = build_restore_engine(key_map)
+        except Exception as e:
+            return {'error': f'读取还原钥匙失败: {e}'}
+
+        self.logger = Logger()
+        started = datetime.now()
+
+        def cb(done, total, f):
+            rec = self.logger.records[-1] if self.logger.records else None
+            self._window.evaluate_js(
+                f"window.onRestoreProgress({done},{total},"
+                f"{json.dumps(rec, ensure_ascii=False)})")
+
+        def work():
+            error = ''
+            try:
+                process_batch(input_path, output_dir, restore_eng,
+                              self.logger, progress_cb=cb)
+            except Exception as e:
+                error = f'{type(e).__name__}: {e}'
+            summary = self.logger.summary()
+            summary['log_path'] = self._save_log(started)
+            if error:
+                summary['error'] = error
+            handler = 'onRestoreFail' if error else 'onRestoreDone'
             self._window.evaluate_js(
                 f"window.{handler}(" +
                 json.dumps(summary, ensure_ascii=False) + ")")

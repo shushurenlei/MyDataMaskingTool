@@ -53,11 +53,24 @@ tbody tr.selected{background:#dbeafe}
 .modal input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
 .modal input:focus{border-color:var(--primary)}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.nav-tabs{display:flex;gap:8px;margin-bottom:12px}
+.nav-tab{padding:8px 16px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--muted);cursor:pointer;font-size:14px;font-weight:600}
+.nav-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.level-box{border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:8px;background:#f8fafc}
+.level-opts{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+.level-opts label{display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer}
+textarea{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical}
+select{padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:#fff}
 </style>
 </head>
 <body>
 <div class="container">
   <h1>离线批量脱敏工具 <span id="verTag" style="font-size:13px;color:var(--muted);font-weight:400"></span></h1>
+  <div class="nav-tabs">
+    <button class="nav-tab active" id="navMask" onclick="switchView('mask')">批量脱敏</button>
+    <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原（一级保密）</button>
+  </div>
+  <div id="viewMask">
 
   <div class="card">
     <h2>① 映射配置（三类内容分开管理，双击行编辑）</h2>
@@ -103,12 +116,54 @@ tbody tr.selected{background:#dbeafe}
   </div>
 
   <div class="card">
-    <h2>④ 脱敏</h2>
+    <h2>④ 数据分级与脱敏</h2>
     <div class="row">
+      <div class="radio" style="flex-wrap:wrap;gap:14px">
+        <label><input type="radio" name="secLevel" value="1" onchange="onLevelChange()"> <strong>一级保密</strong>（银行/订单流水：可逆脱敏 + 自定义字段 + 还原钥匙）</label>
+        <label><input type="radio" name="secLevel" value="2" checked onchange="onLevelChange()"> <strong>二级保密</strong>（常规文档：公司/账号/其他 + 自动识别所有人名，不可逆）</label>
+        <label><input type="radio" name="secLevel" value="3" onchange="onLevelChange()"> <strong>三级保密</strong>（轻度：仅替换公司主体名，不替换普通人名和地址/电话）</label>
+      </div>
+    </div>
+
+    <div id="nerBox" class="level-box">
+      <div class="row">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" id="enableNer" checked>
+          <span>自动识别并替换文档中的普通中文人名（离线分词识别，映射表优先）</span>
+        </label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="nerWhitelist" placeholder="人名识别白名单/忽略词（可选，逗号分隔，如：张总,某项目）">
+      </div>
+    </div>
+
+    <div id="level1Box" class="level-box" style="display:none">
+      <div class="muted" style="font-weight:600;color:var(--text)">一级保密自定义规则（支持 docx / xlsx / pdf / txt，输出目录自动生成「还原钥匙_时间戳.json」）</div>
+      <div class="level-opts">
+        <label><input type="checkbox" class="l1-builtin" value="bank_card" checked> 银行卡/长账号（12-25位数字）</label>
+        <label><input type="checkbox" class="l1-builtin" value="phone" checked> 手机号</label>
+        <label><input type="checkbox" class="l1-builtin" value="id_card" checked> 身份证号</label>
+        <label><input type="checkbox" class="l1-builtin" value="email" checked> 邮箱</label>
+      </div>
+      <div style="margin-top:8px">
+        <div class="muted" style="margin-bottom:4px">自定义敏感关键词（每行一个或逗号分隔，将替换为可还原代号 字段_001…）：</div>
+        <textarea id="customFields" rows="2" placeholder="例如：特定客户代号、内部订单前缀等"></textarea>
+      </div>
+      <div style="margin-top:8px">
+        <div class="row">
+          <span class="muted">Excel（.xlsx）按表头列自定义脱敏：</span>
+          <button class="btn btn-sm" onclick="loadXlsxColumns()">读取当前选中 Excel 表头</button>
+        </div>
+        <div id="xlsxColsBox" style="margin-top:6px"></div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:10px">
       <button class="btn btn-primary" id="runBtn" onclick="startDesensitize()">开始脱敏</button>
       <span class="status" id="runStatus">就绪</span>
     </div>
     <div class="progress"><div id="progBar"></div><span id="progText"></span></div>
+    <div class="muted" id="keyPathHint" style="margin-top:6px;color:var(--ok);font-weight:600"></div>
   </div>
 
   <div class="card">
@@ -125,6 +180,59 @@ tbody tr.selected{background:#dbeafe}
       <span class="muted" id="logSummary"></span>
     </div>
     <div class="muted" id="logPath" style="margin-top:6px"></div>
+  </div>
+  </div><!-- /viewMask -->
+
+  <div id="viewRestore" style="display:none">
+    <div class="card">
+      <h2>① 选择还原钥匙（一级保密生成的 JSON 钥匙文件）</h2>
+      <div class="row">
+        <input type="text" id="restoreKeyPath" placeholder="选择 还原钥匙_xxx.json">
+        <button class="btn btn-sm" onclick="chooseRestoreKey()">选择钥匙</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>② 方式一：粘贴文本一键还原（如 AI 分析结果）</h2>
+      <div class="row" style="align-items:stretch">
+        <textarea id="restoreInputText" rows="5" placeholder="在此粘贴包含代号（如 账号_001、人物_001、NK公司）的文本…"></textarea>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-primary" onclick="restoreTextNow()">立即还原文本</button>
+        <button class="btn btn-sm" onclick="copyRestoredText()">复制还原结果</button>
+        <span class="muted" id="restoreTextHint"></span>
+      </div>
+      <div class="row" style="margin-top:8px;align-items:stretch">
+        <textarea id="restoreOutputText" rows="5" readonly placeholder="还原后的明文将显示在这里…"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>③ 方式二：批量还原文件/文件夹（支持 .docx / .xlsx / .pdf / .txt）</h2>
+      <div class="row">
+        <div class="radio">
+          <label><input type="radio" name="restoreMode" value="file" checked> 单文件</label>
+          <label><input type="radio" name="restoreMode" value="folder"> 文件夹</label>
+        </div>
+        <input type="text" id="restoreInputPath" placeholder="选择待还原的文件或文件夹">
+        <button class="btn btn-sm" onclick="chooseRestoreInput()">选择</button>
+      </div>
+      <div class="row">
+        <input type="text" id="restoreOutputDir" placeholder="选择还原输出目录">
+        <button class="btn btn-sm" onclick="chooseRestoreOutput()">选择</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-primary" id="restoreRunBtn" onclick="startRestoreFiles()">开始还原文件</button>
+        <span class="status" id="restoreStatus">就绪</span>
+      </div>
+      <div class="progress"><div id="restoreProgBar"></div><span id="restoreProgText"></span></div>
+      <div class="scroll" style="max-height:200px;margin-top:8px">
+        <table id="restoreLogTable">
+          <thead><tr><th style="width:130px">时间</th><th>路径</th><th style="width:70px">状态</th><th style="width:50px">命中</th><th>原因</th></tr></thead>
+          <tbody id="restoreLogBody"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -333,19 +441,95 @@ async function saveConfig() {
 async function chooseInput() {
   const folder = document.querySelector('input[name=mode]:checked').value === 'folder';
   const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
-  if (p) document.getElementById('inputPath').value = p;
+  if (p) {
+    document.getElementById('inputPath').value = p;
+    if (!folder && p.toLowerCase().endsWith('.xlsx') && getSecLevel() === 1) {
+      await loadXlsxColumns();
+    }
+  }
 }
 async function chooseOutput() {
   const p = await pywebview.api.pick_dir();
   if (p) document.getElementById('outputDir').value = p;
 }
 
+function switchView(v) {
+  document.getElementById('viewMask').style.display = v === 'mask' ? '' : 'none';
+  document.getElementById('viewRestore').style.display = v === 'restore' ? '' : 'none';
+  document.getElementById('navMask').classList.toggle('active', v === 'mask');
+  document.getElementById('navRestore').classList.toggle('active', v === 'restore');
+}
+
+function getSecLevel() {
+  return parseInt(document.querySelector('input[name=secLevel]:checked').value, 10);
+}
+
+function onLevelChange() {
+  const lv = getSecLevel();
+  document.getElementById('nerBox').style.display = (lv === 1 || lv === 2) ? '' : 'none';
+  document.getElementById('level1Box').style.display = lv === 1 ? '' : 'none';
+}
+
+let xlsxHeaders = [];
+async function loadXlsxColumns() {
+  const p = document.getElementById('inputPath').value;
+  const box = document.getElementById('xlsxColsBox');
+  if (!p || !p.toLowerCase().endsWith('.xlsx')) {
+    box.innerHTML = '<span class="muted">请先在 ② 中选择一个 .xlsx 文件</span>';
+    xlsxHeaders = [];
+    return;
+  }
+  const res = await pywebview.api.inspect_xlsx_columns(p);
+  if (res.error) { box.innerHTML = '<span class="muted">读取表头失败: ' + escapeHtml(res.error) + '</span>'; return; }
+  xlsxHeaders = res.headers || [];
+  if (!xlsxHeaders.length) { box.innerHTML = '<span class="muted">未检测到表头列名</span>'; return; }
+  box.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px">'
+    + xlsxHeaders.map((h, i) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--border);border-radius:6px;padding:4px 8px;gap:6px">
+        <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(h)}">${escapeHtml(h)}</span>
+        <select data-col-idx="${i}">
+          <option value="auto">自动脱敏</option>
+          <option value="reversible">整列可逆代号</option>
+          <option value="mask_last4">保留后4位</option>
+          <option value="keep">不处理</option>
+        </select>
+      </div>`).join('')
+    + '</div>';
+}
+
+function collectDesensitizeOptions() {
+  const lv = getSecLevel();
+  const wl = document.getElementById('nerWhitelist').value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const builtins = Array.from(document.querySelectorAll('.l1-builtin:checked')).map(el => el.value);
+  const custom_fields = document.getElementById('customFields').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const column_rules = {};
+  document.querySelectorAll('#xlsxColsBox select[data-col-idx]').forEach(sel => {
+    const h = xlsxHeaders[parseInt(sel.dataset.colIdx, 10)];
+    if (h && sel.value !== 'auto') column_rules[h] = sel.value;
+  });
+  return {
+    level: lv,
+    enable_ner: document.getElementById('enableNer').checked,
+    whitelist: wl,
+    builtins,
+    custom_fields,
+    column_rules,
+  };
+}
+
 async function startDesensitize() {
   const input = document.getElementById('inputPath').value;
   const output = document.getElementById('outputDir').value;
   if (!input || !output) { alert('请选择输入与输出目录'); return; }
+  const opts = collectDesensitizeOptions();
   const total = tables.rows.length + tables.banks.length + tables.others.length;
-  if (!total) { alert('请先加载或录入映射配置'); return; }
+  if (opts.level === 3 && !tables.rows.length) {
+    alert('三级保密需要至少一条公司映射规则'); return;
+  }
+  if (opts.level === 2 && !total && !opts.enable_ner) {
+    alert('请先加载映射配置或开启自动人名识别'); return;
+  }
   document.getElementById('runBtn').disabled = true;
   document.getElementById('runStatus').textContent = '处理中...';
   document.getElementById('logBody').innerHTML = '';
@@ -353,7 +537,8 @@ async function startDesensitize() {
   document.getElementById('progText').textContent = '';
   document.getElementById('logSummary').textContent = '';
   document.getElementById('logPath').textContent = '';
-  await pywebview.api.start_desensitize(input, output);
+  document.getElementById('keyPathHint').textContent = '';
+  await pywebview.api.start_desensitize(input, output, opts);
 }
 
 window.onProgress = function(done, total, rec) {
@@ -388,8 +573,81 @@ window.onDone = function(summary) {
   const text = fmtSummary(summary) || '无文件';
   document.getElementById('logSummary').textContent = text;
   showLogPath(summary);
+  if (summary.key_path) {
+    document.getElementById('keyPathHint').textContent = '还原钥匙已生成: ' + summary.key_path;
+    document.getElementById('restoreKeyPath').value = summary.key_path;
+  }
   alert('处理完成\n' + text
+        + (summary.key_path ? '\n\n还原钥匙已保存:\n' + summary.key_path : '')
         + (summary.log_path ? '\n\n日志已保存:\n' + summary.log_path : ''));
+};
+
+// ---- 一键还原 ----
+async function chooseRestoreKey() {
+  const p = await pywebview.api.pick_open_json();
+  if (p) document.getElementById('restoreKeyPath').value = p;
+}
+async function restoreTextNow() {
+  const kp = document.getElementById('restoreKeyPath').value;
+  const txt = document.getElementById('restoreInputText').value;
+  const res = await pywebview.api.restore_text(kp, txt);
+  if (res.error) { alert('还原失败: ' + res.error); return; }
+  document.getElementById('restoreOutputText').value = res.text || '';
+  document.getElementById('restoreTextHint').textContent = `已还原 ${res.hits || 0} 处代号`;
+}
+function copyRestoredText() {
+  const val = document.getElementById('restoreOutputText').value;
+  if (!val) return;
+  navigator.clipboard && navigator.clipboard.writeText(val);
+  document.getElementById('restoreTextHint').textContent = '已复制到剪贴板';
+}
+async function chooseRestoreInput() {
+  const folder = document.querySelector('input[name=restoreMode]:checked').value === 'folder';
+  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  if (p) document.getElementById('restoreInputPath').value = p;
+}
+async function chooseRestoreOutput() {
+  const p = await pywebview.api.pick_dir();
+  if (p) document.getElementById('restoreOutputDir').value = p;
+}
+async function startRestoreFiles() {
+  const kp = document.getElementById('restoreKeyPath').value;
+  const inp = document.getElementById('restoreInputPath').value;
+  const out = document.getElementById('restoreOutputDir').value;
+  if (!kp || !inp || !out) { alert('请选择还原钥匙、待还原文件及输出目录'); return; }
+  document.getElementById('restoreRunBtn').disabled = true;
+  document.getElementById('restoreStatus').textContent = '还原中...';
+  document.getElementById('restoreLogBody').innerHTML = '';
+  document.getElementById('restoreProgBar').style.width = '0';
+  document.getElementById('restoreProgText').textContent = '';
+  const res = await pywebview.api.start_restore(kp, inp, out);
+  if (res && res.error) {
+    document.getElementById('restoreRunBtn').disabled = false;
+    document.getElementById('restoreStatus').textContent = '失败';
+    alert(res.error);
+  }
+}
+window.onRestoreProgress = function(done, total, rec) {
+  const pct = total ? (done*100/total) : 0;
+  document.getElementById('restoreProgBar').style.width = pct + '%';
+  document.getElementById('restoreProgText').textContent = done + '/' + total;
+  if (rec) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${rec.time||''}</td><td>${escapeHtml(rec.path||'')}</td>`
+      + `<td><span class="badge ${rec.status}">${rec.status||''}</span></td>`
+      + `<td>${rec.hits||0}</td><td>${escapeHtml(rec.reason||'')}</td>`;
+    document.getElementById('restoreLogBody').appendChild(tr);
+  }
+};
+window.onRestoreDone = function(summary) {
+  document.getElementById('restoreRunBtn').disabled = false;
+  document.getElementById('restoreStatus').textContent = '完成';
+  alert('还原完成\n' + (fmtSummary(summary) || '无文件'));
+};
+window.onRestoreFail = function(summary) {
+  document.getElementById('restoreRunBtn').disabled = false;
+  document.getElementById('restoreStatus').textContent = '失败';
+  alert('还原中断: ' + (summary.error || '未知错误'));
 };
 window.onFail = function(summary) {
   document.getElementById('runBtn').disabled = false;

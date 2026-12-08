@@ -59,7 +59,8 @@ jobs:
           $a = @('--noconfirm','--clean','--onedir','--windowed',
                  '--name','DesensitizeTool','--paths','src',
                  '--add-data','src\desensitize\web;web',
-                 '--collect-all','webview','--hidden-import','clr')
+                 '--collect-all','webview','--collect-data','jieba',
+                 '--hidden-import','clr')
           if (Test-Path 'config\rules.json') {
             $a += @('--add-data','config\rules.json;config')
             Write-Host '打包时包含映射表'

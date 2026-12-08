@@ -146,8 +146,19 @@ def load_config(path):
     return ({k: load_table(path, k) for k in TABLES}, load_pan_alias_code(path))
 
 
-def load_rules(path):
-    """引擎用：加载并展开为 [{alias, code}]。"""
+def rules_for_level(tables, pan_alias_code=None, level=2):
+    """按保密等级展开规则：
+    - level 3（三级）：仅替换公司主体名（rows），不替换银行账号及其他信息
+    - level 1/2（一/二级）：全部三类映射表
+    """
+    rows = tables.get('rows') or []
+    if int(level) == 3:
+        return rows_to_engine_rules(rows, pan_alias_code)
+    return rows_to_engine_rules(
+        rows, pan_alias_code, tables.get('banks'), tables.get('others'))
+
+
+def load_rules(path, level=2):
+    """引擎用：加载并按保密等级展开为 [{alias, code}]。"""
     tables, pan = load_config(path)
-    return rows_to_engine_rules(tables['rows'], pan,
-                                tables['banks'], tables['others'])
+    return rules_for_level(tables, pan, level=level)

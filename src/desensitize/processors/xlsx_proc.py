@@ -51,6 +51,21 @@ def _load_workbook_tolerant(src):
         raise orig_err
 
 
+def inspect_xlsx_headers(src):
+    """读取 xlsx 首行表头列名（去重保序），供一级保密按列自定义脱敏用。"""
+    wb = _load_workbook_tolerant(src)
+    seen = []
+    for ws in wb.worksheets:
+        for row in ws.iter_rows(min_row=1, max_row=1, values_only=True):
+            for v in row:
+                if v is None:
+                    continue
+                s = str(v).strip()
+                if s and s not in seen:
+                    seen.append(s)
+    return seen
+
+
 class XlsxProcessor(Processor):
     extensions = ('.xlsx',)
 
@@ -59,15 +74,44 @@ class XlsxProcessor(Processor):
             wb = _load_workbook_tolerant(src)
         except Exception as e:
             raise ProcessError(f'无法解析 xlsx: {e}')
+        col_rules = getattr(engine, 'column_rules', None) or {}
+        masker = getattr(engine, '_sensitive_masker', None)
         hits = 0
         for ws in wb.worksheets:
-            for row in ws.iter_rows():
-                for cell in row:
-                    if not isinstance(cell.value, str):
+            headers = {}
+            if col_rules:
+                for col_idx, cell in enumerate(ws[1], 1):
+                    if cell.value is not None:
+                        headers[col_idx] = str(cell.value).strip()
+            for r_idx, row in enumerate(ws.iter_rows(), 1):
+                for c_idx, cell in enumerate(row, 1):
+                    val = cell.value
+                    if val is None:
                         continue
-                    if cell.value.startswith('='):
+                    if isinstance(val, str) and val.startswith('='):
                         continue  # 跳过公式
-                    hits += engine.hit_count(cell.value)
-                    cell.value = engine.apply(cell.value)
+                    if r_idx > 1 and col_rules and masker is not None:
+                        col_name = headers.get(c_idx, '')
+                        mode = col_rules.get(col_name, 'auto')
+                        if mode == 'keep':
+                            continue
+                        if mode == 'reversible':
+                            s = str(val).strip()
+                            if s:
+                                cell.value = masker.code_for(
+                                    s, prefix=f'{col_name}_' if col_name else '字段_')
+                                hits += 1
+                            continue
+                        if mode == 'mask_last4':
+                            s = str(val).strip()
+                            if s:
+                                cell.value = masker.mask_last4(
+                                    s, prefix=f'{col_name}_' if col_name else '账号_')
+                                hits += 1
+                            continue
+                    if not isinstance(val, str):
+                        continue
+                    hits += engine.hit_count(val)
+                    cell.value = engine.apply(val)
         wb.save(dst)
         return {'status': 'ok', 'hits': hits, 'reason': ''}

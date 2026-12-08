@@ -21,6 +21,7 @@ pyinstaller --noconfirm --clean --onedir --windowed ^
   --paths src ^
   --add-data "src\desensitize\web;web" ^
   --collect-all webview ^
+  --collect-data jieba ^
   --hidden-import clr ^
   main.py
 if errorlevel 1 (echo 打包失败 & pause & exit /b 1)
