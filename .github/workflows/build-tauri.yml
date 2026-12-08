@@ -6,6 +6,9 @@ on:
     tags: ['v3*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -101,3 +104,28 @@ jobs:
           name: 脱敏工具-v3.0-rust-${{ matrix.platform }}
           path: out_pkg/
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载双平台构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: 打包为 Release 压缩包
+        shell: bash
+        run: |
+          mkdir -p release_assets
+          TAG="${GITHUB_REF_NAME}"
+          (cd artifacts/脱敏工具-v3.0-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows.zip" .)
+          (cd artifacts/脱敏工具-v3.0-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos.zip" .)
+          ls -lh release_assets/
+
+      - name: 自动发布到 GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*.zip
+          generate_release_notes: true
