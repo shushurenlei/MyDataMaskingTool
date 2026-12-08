@@ -228,3 +228,19 @@ fn test_pdf_processor_redact_and_restore() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_pdf_sample_non_embedded_cjk() {
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../测试样本_123级/二级_综合核对报告.pdf");
+    if !sample.exists() {
+        return;
+    }
+    let dir = temp_dir("sample_pdf");
+    let dst = dir.join("out.pdf");
+    let eng = Engine::new(vec![], None, Some(NameMasker::new(vec![])));
+    let res = processors::pdf::process(&sample, &dst, &eng).expect("should NOT skip china-s PDF");
+    assert_eq!(res.status, "ok");
+    assert!(res.hits >= 1, "expected hits on 赵敏/周芷若, got {}", res.hits);
+    let _ = fs::remove_dir_all(&dir);
+}

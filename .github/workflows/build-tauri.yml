@@ -37,9 +37,9 @@ jobs:
         with:
           workspaces: tauri-app/src-tauri
 
-      - name: 运行 Rust 单元测试
+      - name: 运行 Rust 单元测试（Release 模式，避免 Windows Debug CRT 冲突并复用编译缓存）
         working-directory: tauri-app/src-tauri
-        run: cargo test -- --nocapture
+        run: cargo test --release -- --nocapture
 
       - name: 编译 Release 单文件可执行程序
         working-directory: tauri-app/src-tauri

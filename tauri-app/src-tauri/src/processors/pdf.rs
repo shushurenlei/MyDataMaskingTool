@@ -2,11 +2,30 @@ use crate::engine::Engine;
 use crate::processors::{ProcError, ProcessResult};
 use mupdf::pdf::{PdfDocument, PdfWriteOptions};
 use mupdf::shape::{Shape, TextOptions, TextboxOptions};
-use mupdf::{Document, Point, Rect, TextPageFlags};
+use mupdf::{CjkFontOrdering, Document, Font, FontHints, FontLoader, Point, Rect, TextPageFlags};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 
 static SYSTEM_CJK_FONT: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+static FONT_LOADER_INIT: Once = Once::new();
+
+struct SystemCjkFontLoader;
+
+impl FontLoader for SystemCjkFontLoader {
+    fn load_cjk_font(&self, _name: &str, _ordering: CjkFontOrdering, _serif: bool) -> Option<Font> {
+        system_cjk_font().and_then(|bytes| Font::from_bytes("cjk", bytes).ok())
+    }
+
+    fn load_fallback_font(&self, _script: u32, _language: u32, _hints: FontHints) -> Option<Font> {
+        system_cjk_font().and_then(|bytes| Font::from_bytes("cjk", bytes).ok())
+    }
+}
+
+fn ensure_cjk_font_loader() {
+    FONT_LOADER_INIT.call_once(|| {
+        mupdf::set_font_loader(SystemCjkFontLoader);
+    });
+}
 
 fn system_cjk_font() -> Option<&'static [u8]> {
     SYSTEM_CJK_FONT
@@ -44,6 +63,7 @@ struct LinePlan {
 }
 
 pub fn process(src: &Path, dst: &Path, engine: &Engine) -> Result<ProcessResult, ProcError> {
+    ensure_cjk_font_loader();
     let src_s = src.to_string_lossy();
     let dst_s = dst.to_string_lossy();
 
