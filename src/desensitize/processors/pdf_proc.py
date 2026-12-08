@@ -157,7 +157,7 @@ class PdfProcessor(Processor):
                 if plan:
                     out.append(plan)
             return out
-        return [self._plan_whole_block(blk_lines, engine)]   # 跨行：整块重排
+        return [self._plan_whole_block(page, blk_lines, engine)]   # 跨行：整块重排
 
     def _plan_line(self, page, line, engine, left_edge):
         """为一个有命中的行生成重绘方案；无命中返回 None。"""
@@ -165,9 +165,24 @@ class PdfProcessor(Processor):
                        key=lambda s: s['bbox'][0])
         if not spans:
             return None
-        texts = [engine.apply(s['text']) for s in spans]
-        if all(t == s['text'] for t, s in zip(texts, spans)):
+        line_text = ''.join(s['text'] for s in spans)
+        new_line_text = engine.apply(line_text)
+        if new_line_text == line_text:
             return None
+        texts = [engine.apply(s['text']) for s in spans]
+        if ''.join(texts) != new_line_text:
+            # 命中跨越了同行内的多个 span：合并整行文本按首 span 样式重绘，避免漏替换
+            first = spans[0]
+            width = _text_width(new_line_text, first['size'])
+            start = self._start_x(page, line['bbox'], width, left_edge)
+            return {
+                'spans': spans,
+                'items': [{'span': first, 'text': new_line_text, 'gap': 0.0,
+                           'width': width}],
+                'start_x': start,
+                'hits': engine.hit_count(line_text),
+                'overflow': start + width > page.rect.width - EDGE_MARGIN,
+            }
         items, prev_right = [], None
         for span, text in zip(spans, texts):
             gap = 0.0 if prev_right is None else max(0.0,
@@ -181,11 +196,11 @@ class PdfProcessor(Processor):
             'spans': spans,
             'items': items,
             'start_x': start,
-            'hits': sum(engine.hit_count(s['text']) for s in spans),
+            'hits': engine.hit_count(line_text),
             'overflow': start + width > page.rect.width - EDGE_MARGIN,
         }
 
-    def _plan_whole_block(self, blk_lines, engine):
+    def _plan_whole_block(self, page, blk_lines, engine):
         """跨行命中时的方案：整个块擦掉重排。
 
         代价是块内排版可能与原文有差异（用 insert_textbox 自动断行），
@@ -199,10 +214,8 @@ class PdfProcessor(Processor):
             max(ln['bbox'][2] for ln in blk_lines),
             max(ln['bbox'][3] for ln in blk_lines))
         # 高度给足，避免 insert_textbox 因空间不足截断内容
-        rect.y1 = min(rect.y1 + rect.height, 842.0)
+        rect.y1 = min(rect.y1 + rect.height, page.rect.height)
         text = ''.join(s['text'] for s in spans)
-        # 高度给足，避免 insert_textbox 因空间不足截断内容
-        rect.y1 = min(rect.y1 + rect.height, 842.0)
         return {
             'spans': [s for ln in blk_lines for s in ln['spans']],
             'whole': True,
@@ -243,8 +256,8 @@ class PdfProcessor(Processor):
         for color, tw in writers.items():
             try:
                 tw.write_text(page, color=color)
-            except Exception:
-                pass
+            except Exception as e:
+                raise ProcessError(f'PDF 写入文本失败: {e}')
 
     def _paint_line(self, page, plan, writers):
         """按方案逐段追加文本；溢出时退回各 span 的原始横向位置。"""
@@ -276,8 +289,8 @@ class PdfProcessor(Processor):
             try:
                 tw.append((end, origin[1]), chunk, font=_font(name),
                           fontsize=size)
-            except Exception:
-                pass
+            except Exception as e:
+                raise ProcessError(f'PDF 排版追加失败: {e}')
             end += _font(name).text_length(chunk, size)
         return end - x
 
@@ -291,8 +304,21 @@ class PdfProcessor(Processor):
         宁可排版有差也不能漏替换。
         """
         try:
-            page.insert_textbox(plan['rect'], plan['text'], fontname=CJK_FONT,
-                                fontsize=plan['size'], color=plan['color'],
-                                align=0)
-        except Exception:
-            pass
+            rc = page.insert_textbox(
+                plan['rect'], plan['text'], fontname=CJK_FONT,
+                fontsize=plan['size'], color=plan['color'], align=0)
+            if rc < 0:
+                # 空间不足时扩充到底部重试一次，避免静默丢字
+                expanded = pymupdf.Rect(
+                    plan['rect'].x0, plan['rect'].y0,
+                    max(plan['rect'].x1, page.rect.width - EDGE_MARGIN),
+                    page.rect.height)
+                rc = page.insert_textbox(
+                    expanded, plan['text'], fontname=CJK_FONT,
+                    fontsize=plan['size'], color=plan['color'], align=0)
+                if rc < 0:
+                    raise ProcessError('文本框空间不足，无法重绘')
+        except ProcessError:
+            raise
+        except Exception as e:
+            raise ProcessError(f'PDF 整块重绘失败: {e}')

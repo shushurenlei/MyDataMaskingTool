@@ -15,7 +15,47 @@ for _p in PROCESSORS:
         _EXT_MAP[_e] = _p
 
 
+def _safe_name(name):
+    """避免替换出的代号含路径分隔符导致意外建子目录。"""
+    return name.replace('/', '_').replace('\\', '_')
+
+
+def _desensitize_rel_path(rel, engine):
+    """对相对路径中的目录名与文件名（不含扩展名）做脱敏替换。"""
+    rel_dir, filename = os.path.split(rel)
+    if rel_dir and rel_dir != '.':
+        parts = [_safe_name(engine.apply(p)) for p in rel_dir.split(os.sep)
+                 if p and p != '.']
+        new_dir = os.path.join(*parts) if parts else ''
+    else:
+        new_dir = ''
+    stem, ext = os.path.splitext(filename)
+    new_name = _safe_name(engine.apply(stem)) + ext
+    return os.path.join(new_dir, new_name) if new_dir else new_name
+
+
+def _unique_dst(dst, used_dsts):
+    """若多个源文件脱敏后撞名，自动追加 _1/_2 避免互相覆盖。"""
+    key = os.path.normcase(os.path.abspath(dst))
+    if key not in used_dsts:
+        used_dsts.add(key)
+        return dst
+    parent, filename = os.path.split(dst)
+    stem, ext = os.path.splitext(filename)
+    seq = 1
+    while True:
+        cand = os.path.join(parent, f'{stem}_{seq}{ext}')
+        ckey = os.path.normcase(os.path.abspath(cand))
+        if ckey not in used_dsts:
+            used_dsts.add(ckey)
+            return cand
+        seq += 1
+
+
 def process_one(src, dst, engine, logger):
+    if os.path.basename(src).startswith('~$'):
+        logger.log(src, 'skipped', reason='Office 临时锁文件')
+        return
     ext = os.path.splitext(src)[1].lower()
     proc = _EXT_MAP.get(ext)
     if not proc:
@@ -59,9 +99,11 @@ def process_batch(src_path, out_dir, engine, logger=None, progress_cb=None):
         # 路径不存在时若放任 os.walk 走空，会「静默完成」，用户误以为已脱敏
         raise ProcessError(f'输入路径不存在: {src_path}')
     total = len(files)
+    used_dsts = set()
     for i, f in enumerate(files, 1):
         rel = os.path.relpath(f, base)
-        dst = os.path.join(out_dir, rel)
+        dst_rel = _desensitize_rel_path(rel, engine)
+        dst = _unique_dst(os.path.join(out_dir, dst_rel), used_dsts)
         process_one(f, dst, engine, logger)
         if progress_cb:
             progress_cb(i, total, f)
