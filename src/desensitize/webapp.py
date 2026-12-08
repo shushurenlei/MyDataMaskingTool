@@ -419,9 +419,10 @@ class Api:
         except Exception:
             return ''
 
-    def open_logs_dir(self):
-        """在系统文件管理器中打开日志目录，便于查看历史日志。"""
-        path = _logs_dir()
+    def open_dir(self, path):
+        """在系统文件管理器中打开指定目录（用于快捷打开输出目录）。"""
+        if not path:
+            return ''
         try:
             os.makedirs(path, exist_ok=True)
             if sys.platform.startswith('win'):
@@ -433,6 +434,10 @@ class Api:
         except Exception:
             return ''
         return path
+
+    def open_logs_dir(self):
+        """在系统文件管理器中打开日志目录，便于查看历史日志。"""
+        return self.open_dir(_logs_dir())
 
     def export_logs(self, path):
         if self.logger and self.logger.records:
