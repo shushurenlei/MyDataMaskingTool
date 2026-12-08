@@ -27,6 +27,7 @@ __pycache__/
 build/
 dist/
 *.spec
+rust-poc/target/
 
 # ---- 系统 ----
 .DS_Store
