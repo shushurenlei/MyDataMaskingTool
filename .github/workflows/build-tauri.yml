@@ -73,6 +73,7 @@ jobs:
           APP="out_pkg/脱敏工具.app"
           mkdir -p "$APP/Contents/MacOS/config" "$APP/Contents/MacOS/logs" "$APP/Contents/Resources"
           cp tauri-app/src-tauri/target/release/desensitize-tool "$APP/Contents/MacOS/desensitize-tool"
+          cp tauri-app/src-tauri/icons/icon.icns "$APP/Contents/Resources/icon.icns"
           cp config/rules.example.json config/说明.txt "$APP/Contents/MacOS/config/"
           cat > "$APP/Contents/Info.plist" << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -85,6 +86,7 @@ jobs:
             <key>CFBundleVersion</key><string>3.0.0</string>
             <key>CFBundleShortVersionString</key><string>3.0.0</string>
             <key>CFBundleExecutable</key><string>desensitize-tool</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict>
