@@ -2,7 +2,7 @@ name: 构建 Rust+Tauri 绿色版（Windows & macOS）
 
 on:
   push:
-    branches: ['rust-tauri-poc']
+    branches: ['main', 'rust-tauri-poc']
     tags: ['v3*']
   workflow_dispatch:
 

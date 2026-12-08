@@ -3,7 +3,7 @@ name: 构建 Windows 绿色版
 on:
   workflow_dispatch:        # Actions 页面手动触发
   push:
-    tags: ['v*']            # 打 tag 时也构建
+    tags: ['v2*']            # 仅 v2.x 打 tag 时构建旧 Python 版
 
 jobs:
   build:
