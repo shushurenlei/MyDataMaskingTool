@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>离线批量脱敏工具</title>
+<style>
+:root{--primary:#2563eb;--primary-d:#1d4ed8;--bg:#f1f5f9;--card:#fff;--border:#e2e8f0;--text:#1e293b;--muted:#64748b;--ok:#16a34a;--warn:#d97706;--err:#dc2626}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);padding:16px;font-size:14px;line-height:1.5}
+.container{max-width:1080px;margin:0 auto}
+.header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+h1{font-size:19px;color:var(--primary-d)}
+.nav-tabs{display:flex;gap:8px}
+.nav-tab{padding:7px 15px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--muted);cursor:pointer;font-size:13px;font-weight:600}
+.nav-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 16px;margin-bottom:11px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.card h2{font-size:13px;margin-bottom:9px;color:var(--muted);font-weight:600;letter-spacing:.4px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.row:last-child{margin-bottom:0}
+input[type=text]{flex:1;min-width:180px;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;background:#fff}
+input[type=text]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+textarea{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical}
+select{padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:#fff}
+.btn{padding:7px 13px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);cursor:pointer;font-size:13px;white-space:nowrap;transition:.15s}
+.btn:hover{background:var(--primary);color:#fff}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-d)}
+.btn-ok{border-color:var(--ok);background:var(--ok);color:#fff}
+.btn-ok:hover{opacity:.9}
+.btn-sm{padding:4px 10px;font-size:12px}
+.btn-ghost{border-color:var(--border);color:var(--muted)}
+.btn-ghost:hover{background:#f8fafc;color:var(--text)}
+.radio{display:flex;gap:14px;margin-right:6px}
+.radio label{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:13px}
+.level-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:760px){.level-grid{grid-template-columns:1fr}}
+.level-card{border:1.5px solid var(--border);border-radius:9px;padding:10px 12px;cursor:pointer;background:#fff;transition:.15s}
+.level-card:hover{border-color:#93c5fd;background:#f8fafc}
+.level-card.active{border-color:var(--primary);background:#eff6ff;box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.level-card .lv-title{font-weight:700;font-size:14px;color:var(--text);margin-bottom:3px;display:flex;align-items:center;justify-content:space-between}
+.level-card.active .lv-title{color:var(--primary-d)}
+.level-card .lv-desc{font-size:12px;color:var(--muted);line-height:1.4}
+.level-box{border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-top:9px;background:#f8fafc}
+.level-opts{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+.level-opts label{display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+th{background:#f8fafc;color:var(--muted);font-weight:600;position:sticky;top:0}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#eff6ff}
+tbody tr.selected{background:#dbeafe}
+.scroll{max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.tabs{display:flex;gap:4px;margin:8px 0 0;border-bottom:1px solid var(--border)}
+.tab{padding:5px 12px;border:1px solid var(--border);border-bottom:none;border-radius:6px 6px 0 0;background:#f8fafc;color:var(--muted);cursor:pointer;font-size:12px;font-family:inherit}
+.tab.active{background:#fff;color:var(--primary);font-weight:600;position:relative;top:1px}
+.progress{height:16px;background:#e2e8f0;border-radius:8px;overflow:hidden;margin-top:8px;position:relative}
+.progress>div{height:100%;background:linear-gradient(90deg,var(--primary),#3b82f6);width:0;transition:width .2s}
+.progress span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;font-weight:600}
+.status{font-size:12px;color:var(--muted)}
+.badge{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:600}
+.badge.ok{background:#dcfce7;color:var(--ok)}
+.badge.skipped{background:#fef3c7;color:var(--warn)}
+.badge.failed{background:#fee2e2;color:var(--err)}
+.muted{color:var(--muted);font-size:12px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);align-items:center;justify-content:center;z-index:50}
+.modal-overlay.show{display:flex}
+.modal{background:#fff;border-radius:12px;padding:18px 20px;width:520px;max-width:94vw;box-shadow:0 12px 40px rgba(0,0,0,.2)}
+.modal h3{font-size:15px;margin-bottom:12px;color:var(--primary-d)}
+.modal label{display:block;font-size:12px;color:var(--muted);margin:9px 0 3px}
+.modal input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+.modal input:focus{border-color:var(--primary)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>离线批量脱敏工具 <span id="verTag" style="font-size:13px;color:var(--muted);font-weight:400"></span></h1>
+    <div class="nav-tabs">
+      <button class="nav-tab active" id="navMask" onclick="switchView('mask')">批量脱敏</button>
+      <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原（一级保密）</button>
+    </div>
+  </div>
+
+  <div id="viewMask">
+    <!-- 映射配置：默认折叠成一行，避免挤占首屏 -->
+    <div class="card" style="padding:10px 14px">
+      <div class="row" style="justify-content:space-between;margin-bottom:0">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-weight:600;font-size:13px">映射规则：</span>
+          <span class="muted" id="rulesHint">正在加载映射配置…</span>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-ghost" id="toggleRulesBtn" onclick="toggleRulesPanel()">展开编辑</button>
+          <button class="btn btn-sm" onclick="chooseRules()">更换文件</button>
+        </div>
+      </div>
+      <div id="rulesPanel" style="display:none;margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
+        <div class="row">
+          <input type="text" id="rulesPath" placeholder="映射文件路径">
+          <button class="btn btn-sm" onclick="loadRules()">加载</button>
+          <button class="btn btn-sm btn-primary" onclick="saveConfig()">保存配置</button>
+        </div>
+        <div class="tabs" id="rulesTabs"></div>
+        <div class="scroll">
+          <table id="rulesTable">
+            <thead><tr id="rulesHead"></tr></thead>
+            <tbody id="rulesBody"></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn btn-sm" onclick="addRow()">新增行</button>
+          <button class="btn btn-sm btn-ghost" onclick="delRow()">删除选中行</button>
+          <span class="muted" id="rulesCount"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ① 选文件/目录（选完自动生成默认输出目录） -->
+    <div class="card">
+      <h2>① 选择待脱敏文件或文件夹（输出目录将自动填充，也可手动修改）</h2>
+      <div class="row">
+        <div class="radio">
+          <label><input type="radio" name="mode" value="file" checked> 单文件</label>
+          <label><input type="radio" name="mode" value="folder"> 文件夹</label>
+        </div>
+        <input type="text" id="inputPath" placeholder="选择待脱敏的文件或文件夹" oninput="autoFillOutput()">
+        <button class="btn btn-sm btn-primary" onclick="chooseInput()">选择</button>
+      </div>
+      <div class="row">
+        <span class="muted" style="min-width:58px">输出到：</span>
+        <input type="text" id="outputDir" placeholder="选择输入后自动生成，或手动选择">
+        <button class="btn btn-sm btn-ghost" onclick="chooseOutput()">更改</button>
+      </div>
+    </div>
+
+    <!-- ② 数据分级 -->
+    <div class="card">
+      <h2>② 选择保密等级</h2>
+      <div class="level-grid">
+        <div class="level-card" id="lvCard1" onclick="selectLevel(1)">
+          <div class="lv-title"><span>一级保密</span><span class="badge skipped">可逆+钥匙</span></div>
+          <div class="lv-desc">银行流水/订单流水。自动脱敏账号、手机、证件、人名与公司，输出脱敏版 + 还原钥匙。</div>
+        </div>
+        <div class="level-card active" id="lvCard2" onclick="selectLevel(2)">
+          <div class="lv-title"><span>二级保密（默认）</span><span class="badge ok">常规内审</span></div>
+          <div class="lv-desc">替换公司、银行账号、地址/电话，并自动识别替换文档中的所有普通人名（不可逆）。</div>
+        </div>
+        <div class="level-card" id="lvCard3" onclick="selectLevel(3)">
+          <div class="lv-title"><span>三级保密</span><span class="badge" style="background:#e2e8f0;color:#475569">轻度</span></div>
+          <div class="lv-desc">仅替换公司主体名称，保留普通人名、地址和电话，保留最大可读性。</div>
+        </div>
+      </div>
+
+      <div id="nerBox" class="level-box">
+        <div class="row" style="margin-bottom:0">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="enableNer" checked>
+            <span style="font-size:13px">自动识别普通中文人名</span>
+          </label>
+          <input type="text" id="nerWhitelist" placeholder="人名忽略白名单（可选，逗号分隔）" style="min-width:200px">
+        </div>
+      </div>
+
+      <div id="level1Box" class="level-box" style="display:none">
+        <div class="row" style="justify-content:space-between;margin-bottom:4px">
+          <span class="muted" style="font-weight:600;color:var(--text)">一级默认启用：银行卡/账号、手机号、身份证、邮箱（输出目录自动生成「还原钥匙」）</span>
+          <button class="btn btn-sm btn-ghost" id="toggleL1AdvBtn" onclick="toggleL1Advanced()">高级自定义</button>
+        </div>
+        <div id="l1AdvPanel" style="display:none;margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
+          <div class="level-opts">
+            <label><input type="checkbox" class="l1-builtin" value="bank_card" checked> 银行卡/长账号</label>
+            <label><input type="checkbox" class="l1-builtin" value="phone" checked> 手机号</label>
+            <label><input type="checkbox" class="l1-builtin" value="id_card" checked> 身份证号</label>
+            <label><input type="checkbox" class="l1-builtin" value="email" checked> 邮箱</label>
+          </div>
+          <div style="margin-top:8px">
+            <textarea id="customFields" rows="2" placeholder="自定义敏感关键词（逗号或换行分隔，如订单前缀、特定客户号）"></textarea>
+          </div>
+          <div style="margin-top:8px">
+            <div class="row">
+              <span class="muted">Excel 按表头列自定义策略（选中 .xlsx 时自动读取）：</span>
+              <button class="btn btn-sm btn-ghost" onclick="loadXlsxColumns()">刷新表头</button>
+            </div>
+            <div id="xlsxColsBox" style="margin-top:6px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③ 开始脱敏与快捷操作 -->
+    <div class="card">
+      <div class="row">
+        <button class="btn btn-primary" id="runBtn" onclick="startDesensitize()">开始脱敏</button>
+        <button class="btn btn-sm" id="openOutBtn" style="display:none" onclick="openOutputDir()">打开输出目录</button>
+        <button class="btn btn-sm btn-ok" id="goRestoreBtn" style="display:none" onclick="goToRestoreWithKey()">带钥匙去一键还原</button>
+        <span class="status" id="runStatus">就绪</span>
+      </div>
+      <div class="progress"><div id="progBar"></div><span id="progText"></span></div>
+      <div class="muted" id="keyPathHint" style="margin-top:6px;color:var(--ok);font-weight:600"></div>
+    </div>
+
+    <!-- ④ 处理日志 -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin-bottom:0">处理日志 <span class="muted" id="logSummary" style="font-weight:400;margin-left:8px"></span></h2>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-ghost" onclick="openLogsDir()">打开日志目录</button>
+          <button class="btn btn-sm btn-ghost" onclick="exportLogs()">另存日志</button>
+        </div>
+      </div>
+      <div class="scroll" style="max-height:200px">
+        <table id="logTable">
+          <thead><tr><th style="width:130px">时间</th><th>路径</th><th style="width:70px">状态</th><th style="width:50px">命中</th><th>原因</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+      <div class="muted" id="logPath" style="margin-top:6px"></div>
+    </div>
+  </div><!-- /viewMask -->
+
+  <div id="viewRestore" style="display:none">
+    <div class="card">
+      <h2>① 选择还原钥匙（一级保密生成的 JSON 钥匙文件）</h2>
+      <div class="row">
+        <input type="text" id="restoreKeyPath" placeholder="选择 还原钥匙_xxx.json">
+        <button class="btn btn-sm" onclick="chooseRestoreKey()">选择钥匙</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>② 方式一：粘贴文本一键还原（如 AI 分析结果）</h2>
+      <div class="row" style="align-items:stretch">
+        <textarea id="restoreInputText" rows="5" placeholder="在此粘贴包含代号（如 账号_001、人物_001、NK公司）的文本…"></textarea>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-primary" onclick="restoreTextNow()">立即还原文本</button>
+        <button class="btn btn-sm" onclick="copyRestoredText()">复制还原结果</button>
+        <span class="muted" id="restoreTextHint"></span>
+      </div>
+      <div class="row" style="margin-top:8px;align-items:stretch">
+        <textarea id="restoreOutputText" rows="5" readonly placeholder="还原后的明文将显示在这里…"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>③ 方式二：批量还原文件/文件夹（支持 .docx / .xlsx / .pdf / .txt）</h2>
+      <div class="row">
+        <div class="radio">
+          <label><input type="radio" name="restoreMode" value="file" checked> 单文件</label>
+          <label><input type="radio" name="restoreMode" value="folder"> 文件夹</label>
+        </div>
+        <input type="text" id="restoreInputPath" placeholder="选择待还原的文件或文件夹" oninput="autoFillRestoreOutput()">
+        <button class="btn btn-sm" onclick="chooseRestoreInput()">选择</button>
+      </div>
+      <div class="row">
+        <span class="muted" style="min-width:58px">输出到：</span>
+        <input type="text" id="restoreOutputDir" placeholder="选择输入后自动生成，或手动选择">
+        <button class="btn btn-sm btn-ghost" onclick="chooseRestoreOutput()">更改</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-primary" id="restoreRunBtn" onclick="startRestoreFiles()">开始还原文件</button>
+        <span class="status" id="restoreStatus">就绪</span>
+      </div>
+      <div class="progress"><div id="restoreProgBar"></div><span id="restoreProgText"></span></div>
+      <div class="scroll" style="max-height:190px;margin-top:8px">
+        <table id="restoreLogTable">
+          <thead><tr><th style="width:130px">时间</th><th>路径</th><th style="width:70px">状态</th><th style="width:50px">命中</th><th>原因</th></tr></thead>
+          <tbody id="restoreLogBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <h3 id="modalTitle">映射行</h3>
+    <div id="modalFields"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="submitModal()">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Tauri v2 桥接层：把前端调用透明映射到 Rust Tauri 命令与事件
+if (window.__TAURI__ && !window.pywebview) {
+  const invoke = window.__TAURI__.core.invoke;
+  const listen = window.__TAURI__.event.listen;
+  window.pywebview = {
+    api: {
+      get_version: () => invoke('get_version'),
+      get_default_rules_path: () => invoke('get_default_rules_path'),
+      report_ready: () => Promise.resolve(true),
+      load_rules: (path) => invoke('load_rules', { path }),
+      save_config: (path, tablesJson) => invoke('save_config', { path, tablesJson }),
+      pick_open_json: () => invoke('pick_open_json'),
+      pick_open_doc: () => invoke('pick_open_doc'),
+      pick_dir: () => invoke('pick_dir'),
+      pick_save_csv: () => invoke('pick_save_csv'),
+      inspect_xlsx_columns: (path) => invoke('inspect_xlsx_columns', { path }),
+      start_desensitize: (inputPath, outputDir, options) =>
+        invoke('start_desensitize', { inputPath, outputDir, options }),
+      open_dir: (path) => invoke('open_dir', { path }),
+      open_logs_dir: () => invoke('open_logs_dir'),
+      export_logs: (path) => invoke('export_logs', { path }),
+      restore_text: (keyPath, text) => invoke('restore_text', { keyPath, text }),
+      start_restore: (keyPath, inputPath, outputDir) =>
+        invoke('start_restore', { keyPath, inputPath, outputDir }),
+    }
+  };
+  listen('mask-progress', (e) => {
+    const p = e.payload || {};
+    window.onProgress && window.onProgress(p.done, p.total, p.rec);
+  });
+  listen('mask-done', (e) => window.onDone && window.onDone(e.payload || {}));
+  listen('mask-fail', (e) => window.onFail && window.onFail(e.payload || {}));
+  listen('restore-progress', (e) => {
+    const p = e.payload || {};
+    window.onRestoreProgress && window.onRestoreProgress(p.done, p.total, p.rec);
+  });
+  listen('restore-done', (e) => window.onRestoreDone && window.onRestoreDone(e.payload || {}));
+  listen('restore-fail', (e) => window.onRestoreFail && window.onRestoreFail(e.payload || {}));
+}
+
+const TABLE_SPECS = {
+  rows:   { name: '公司映射', cols: [['seq','序号'],['full','公司名称'],
+                                     ['short','公司简称'],['code','代号'],['note','备注']] },
+  banks:  { name: '银行账户', cols: [['seq','序号'],['account','银行账号'],
+                                     ['bank','开户行'],['code','代号'],['note','备注']] },
+  others: { name: '其他信息', cols: [['seq','序号'],['text','内容'],
+                                     ['kind','类型'],['code','代号'],['note','备注']] },
+};
+let tables = { rows: [], banks: [], others: [] };
+let currentTab = 'rows';
+let selectedIndex = -1;
+let editIndex = -1;
+let currentLevel = 2;
+let outputEditedManually = false;
+let restoreOutputEditedManually = false;
+let lastGeneratedKeyPath = '';
+
+const STATUS_LABEL = {ok:'成功', skipped:'跳过', failed:'失败'};
+function spec() { return TABLE_SPECS[currentTab]; }
+function curRows() { return tables[currentTab]; }
+
+let appStarted = false;
+async function initApp() {
+  if (appStarted) return;
+  appStarted = true;
+  try {
+    const path = await pywebview.api.get_default_rules_path();
+    document.getElementById('rulesPath').value = path;
+    try {
+      document.getElementById('verTag').textContent = await pywebview.api.get_version();
+    } catch (_) {}
+    await loadRules(true);
+    await pywebview.api.report_ready('映射配置路径 = ' + path);
+  } catch (e) {
+    document.getElementById('rulesHint').textContent = '初始化失败：' + e;
+    try { await pywebview.api.report_ready('初始化异常：' + e); } catch (_) {}
+  }
+}
+if (window.pywebview && window.pywebview.api) {
+  initApp();
+} else {
+  window.addEventListener('pywebviewready', initApp);
+}
+setTimeout(() => {
+  if (!appStarted) {
+    document.getElementById('rulesHint').textContent =
+      '界面初始化超时，请检查 config 目录配置。';
+  }
+}, 4000);
+
+function toggleRulesPanel() {
+  const p = document.getElementById('rulesPanel');
+  const show = p.style.display === 'none';
+  p.style.display = show ? '' : 'none';
+  document.getElementById('toggleRulesBtn').textContent = show ? '收起' : '展开编辑';
+}
+
+function toggleL1Advanced() {
+  const p = document.getElementById('l1AdvPanel');
+  const show = p.style.display === 'none';
+  p.style.display = show ? '' : 'none';
+  document.getElementById('toggleL1AdvBtn').textContent = show ? '收起高级设置' : '高级自定义';
+}
+
+function switchView(v) {
+  document.getElementById('viewMask').style.display = v === 'mask' ? '' : 'none';
+  document.getElementById('viewRestore').style.display = v === 'restore' ? '' : 'none';
+  document.getElementById('navMask').classList.toggle('active', v === 'mask');
+  document.getElementById('navRestore').classList.toggle('active', v === 'restore');
+}
+
+function selectLevel(lv) {
+  currentLevel = lv;
+  [1, 2, 3].forEach(i => {
+    document.getElementById('lvCard' + i).classList.toggle('active', i === lv);
+  });
+  document.getElementById('nerBox').style.display = (lv === 1 || lv === 2) ? '' : 'none';
+  document.getElementById('level1Box').style.display = lv === 1 ? '' : 'none';
+  if (lv === 1) {
+    const inp = document.getElementById('inputPath').value;
+    if (inp && inp.toLowerCase().endsWith('.xlsx')) loadXlsxColumns();
+  }
+}
+
+function deriveDefaultOutput(inputPath, suffix) {
+  if (!inputPath) return '';
+  const cleaned = inputPath.replace(/[\\/]+$/, '');
+  const sep = cleaned.includes('\\') ? '\\' : '/';
+  const isFolder = document.querySelector('input[name=mode]:checked')?.value === 'folder';
+  if (isFolder) return cleaned + '_' + suffix;
+  const idx = cleaned.lastIndexOf(sep);
+  const parent = idx >= 0 ? cleaned.slice(0, idx) : '.';
+  return parent + sep + suffix;
+}
+
+function autoFillOutput() {
+  if (outputEditedManually) return;
+  const inp = document.getElementById('inputPath').value.trim();
+  if (inp) document.getElementById('outputDir').value = deriveDefaultOutput(inp, '已脱敏');
+}
+
+function autoFillRestoreOutput() {
+  if (restoreOutputEditedManually) return;
+  const inp = document.getElementById('restoreInputPath').value.trim();
+  if (!inp) return;
+  const cleaned = inp.replace(/[\\/]+$/, '');
+  const sep = cleaned.includes('\\') ? '\\' : '/';
+  const isFolder = document.querySelector('input[name=restoreMode]:checked')?.value === 'folder';
+  if (isFolder) {
+    document.getElementById('restoreOutputDir').value = cleaned + '_已还原';
+  } else {
+    const idx = cleaned.lastIndexOf(sep);
+    const parent = idx >= 0 ? cleaned.slice(0, idx) : '.';
+    document.getElementById('restoreOutputDir').value = parent + sep + '已还原';
+  }
+}
+
+function renderTabs() {
+  const el = document.getElementById('rulesTabs');
+  el.innerHTML = '';
+  Object.entries(TABLE_SPECS).forEach(([k, s]) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (k === currentTab ? ' active' : '');
+    b.textContent = `${s.name} (${tables[k].length})`;
+    b.onclick = () => switchTab(k);
+    el.appendChild(b);
+  });
+}
+function switchTab(k) { currentTab = k; selectedIndex = -1; renderTabs(); renderRules(); }
+
+function renderRules() {
+  const cols = spec().cols;
+  document.getElementById('rulesHead').innerHTML =
+    cols.map(([, label]) => `<th>${label}</th>`).join('');
+  const body = document.getElementById('rulesBody');
+  body.innerHTML = '';
+  curRows().forEach((r, i) => {
+    const tr = document.createElement('tr');
+    tr.onclick = () => selectRow(i);
+    tr.ondblclick = () => editRow(i);
+    cols.forEach(([k]) => {
+      const td = document.createElement('td');
+      td.textContent = r[k] || '';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  document.getElementById('rulesCount').textContent =
+    `${spec().name} 共 ${curRows().length} 行`;
+}
+function selectRow(i) {
+  selectedIndex = i;
+  document.querySelectorAll('#rulesBody tr').forEach((tr, idx) => {
+    tr.classList.toggle('selected', idx === i);
+  });
+}
+
+async function chooseRules() {
+  const p = await pywebview.api.pick_open_json();
+  if (p) { document.getElementById('rulesPath').value = p; await loadRules(); }
+}
+
+async function loadRules(silent) {
+  const path = document.getElementById('rulesPath').value;
+  const res = await pywebview.api.load_rules(path);
+  const hint = document.getElementById('rulesHint');
+  if (res && res.error) {
+    hint.textContent = silent ? '未找到映射配置（点击「展开编辑」可录入，或选「更换文件」）' : '';
+    if (!silent) alert('加载失败: ' + res.error);
+    return;
+  }
+  if (res && res.tables) {
+    tables = { rows: res.tables.rows || [], banks: res.tables.banks || [],
+               others: res.tables.others || [] };
+    const c = res.counts || {};
+    const stat = `公司 ${c.rows || 0} · 银行 ${c.banks || 0} · 其他 ${c.others || 0}`;
+    hint.textContent = (res.from_builtin ? '已加载内置规则：' : '已加载：') + stat;
+    if (res.from_builtin) document.getElementById('rulesPath').value = res.save_path;
+    renderTabs();
+    renderRules();
+  }
+}
+
+function nextSeq() {
+  const nums = curRows().map(r => parseInt(r.seq, 10)).filter(n => !isNaN(n));
+  return String(nums.length ? Math.max(...nums) + 1 : 1);
+}
+function addRow() { editIndex = -1; openModal('新增' + spec().name + '行', { seq: nextSeq() }); }
+function editRow(i) { editIndex = i; openModal('编辑' + spec().name + '行', curRows()[i]); }
+function openModal(title, r) {
+  document.getElementById('modalTitle').textContent = title;
+  const box = document.getElementById('modalFields');
+  box.innerHTML = '';
+  spec().cols.forEach(([k, label]) => {
+    const lab = document.createElement('label'); lab.textContent = label;
+    const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'f_' + k; inp.value = r[k] || '';
+    box.appendChild(lab); box.appendChild(inp);
+  });
+  document.getElementById('editModal').classList.add('show');
+}
+function closeModal() { document.getElementById('editModal').classList.remove('show'); }
+function submitModal() {
+  const r = {};
+  spec().cols.forEach(([k]) => r[k] = document.getElementById('f_' + k).value.trim());
+  if (!Object.values(r).some(v => v)) { alert('至少填写一个字段'); return; }
+  if (editIndex === -1) curRows().push(r); else curRows()[editIndex] = r;
+  closeModal(); renderTabs(); renderRules();
+}
+function delRow() {
+  if (selectedIndex < 0) { alert('请先选中要删除的行'); return; }
+  curRows().splice(selectedIndex, 1); selectedIndex = -1; renderTabs(); renderRules();
+}
+async function saveConfig() {
+  const p = document.getElementById('rulesPath').value;
+  if (!p) { alert('请先指定映射文件路径'); return; }
+  const res = await pywebview.api.save_config(p, JSON.stringify(tables));
+  if (res && res.ok) alert('已保存: ' + p);
+  else if (res && res.error) alert('保存失败: ' + res.error);
+}
+
+async function chooseInput() {
+  const folder = document.querySelector('input[name=mode]:checked').value === 'folder';
+  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  if (p) {
+    document.getElementById('inputPath').value = p;
+    outputEditedManually = false;
+    autoFillOutput();
+    if (!folder && p.toLowerCase().endsWith('.xlsx') && currentLevel === 1) {
+      await loadXlsxColumns();
+    }
+  }
+}
+async function chooseOutput() {
+  const p = await pywebview.api.pick_dir();
+  if (p) {
+    document.getElementById('outputDir').value = p;
+    outputEditedManually = true;
+  }
+}
+
+let xlsxHeaders = [];
+async function loadXlsxColumns() {
+  const p = document.getElementById('inputPath').value;
+  const box = document.getElementById('xlsxColsBox');
+  if (!p || !p.toLowerCase().endsWith('.xlsx')) {
+    box.innerHTML = '<span class="muted">选中 .xlsx 文件后自动显示表头</span>';
+    xlsxHeaders = [];
+    return;
+  }
+  const res = await pywebview.api.inspect_xlsx_columns(p);
+  if (res.error) { box.innerHTML = '<span class="muted">读取表头失败: ' + escapeHtml(res.error) + '</span>'; return; }
+  xlsxHeaders = res.headers || [];
+  if (!xlsxHeaders.length) { box.innerHTML = '<span class="muted">未检测到表头列名</span>'; return; }
+  box.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px">'
+    + xlsxHeaders.map((h, i) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--border);border-radius:6px;padding:4px 8px;gap:6px">
+        <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(h)}">${escapeHtml(h)}</span>
+        <select data-col-idx="${i}">
+          <option value="auto">自动脱敏</option>
+          <option value="reversible">整列可逆代号</option>
+          <option value="mask_last4">保留后4位</option>
+          <option value="keep">不处理</option>
+        </select>
+      </div>`).join('')
+    + '</div>';
+}
+
+function collectDesensitizeOptions() {
+  const wl = document.getElementById('nerWhitelist').value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const builtins = Array.from(document.querySelectorAll('.l1-builtin:checked')).map(el => el.value);
+  const custom_fields = document.getElementById('customFields').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const column_rules = {};
+  document.querySelectorAll('#xlsxColsBox select[data-col-idx]').forEach(sel => {
+    const h = xlsxHeaders[parseInt(sel.dataset.colIdx, 10)];
+    if (h && sel.value !== 'auto') column_rules[h] = sel.value;
+  });
+  return {
+    level: currentLevel,
+    enable_ner: document.getElementById('enableNer').checked,
+    whitelist: wl,
+    builtins,
+    custom_fields,
+    column_rules,
+  };
+}
+
+async function startDesensitize() {
+  const input = document.getElementById('inputPath').value.trim();
+  let output = document.getElementById('outputDir').value.trim();
+  if (!input) { alert('请先选择要脱敏的文件或文件夹'); return; }
+  if (!output) {
+    output = deriveDefaultOutput(input, '已脱敏');
+    document.getElementById('outputDir').value = output;
+  }
+  const opts = collectDesensitizeOptions();
+  const total = tables.rows.length + tables.banks.length + tables.others.length;
+  if (opts.level === 3 && !tables.rows.length) {
+    alert('三级保密需要至少一条公司映射规则'); return;
+  }
+  if (opts.level === 2 && !total && !opts.enable_ner) {
+    alert('请先加载映射配置或开启自动人名识别'); return;
+  }
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('openOutBtn').style.display = 'none';
+  document.getElementById('goRestoreBtn').style.display = 'none';
+  document.getElementById('runStatus').textContent = '处理中...';
+  document.getElementById('logBody').innerHTML = '';
+  document.getElementById('progBar').style.width = '0';
+  document.getElementById('progText').textContent = '';
+  document.getElementById('logSummary').textContent = '';
+  document.getElementById('logPath').textContent = '';
+  document.getElementById('keyPathHint').textContent = '';
+  lastGeneratedKeyPath = '';
+  await pywebview.api.start_desensitize(input, output, opts);
+}
+
+window.onProgress = function(done, total, rec) {
+  const pct = total ? (done*100/total) : 0;
+  document.getElementById('progBar').style.width = pct + '%';
+  document.getElementById('progText').textContent = done + '/' + total;
+  if (rec) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${rec.time||''}</td><td>${escapeHtml(rec.path||'')}</td>`
+      + `<td><span class="badge ${rec.status}">${rec.status||''}</span></td>`
+      + `<td>${rec.hits||0}</td><td>${escapeHtml(rec.reason||'')}</td>`;
+    document.getElementById('logBody').appendChild(tr);
+    const scroll = document.getElementById('logTable').parentElement;
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+};
+function fmtSummary(summary) {
+  return Object.entries(summary)
+    .filter(([k]) => k !== 'log_path' && k !== 'error' && k !== 'key_path')
+    .map(([k, v]) => (STATUS_LABEL[k] || k) + ' ' + v)
+    .join(' / ');
+}
+function showLogPath(summary) {
+  document.getElementById('logPath').textContent = summary.log_path
+    ? '日志已保存: ' + summary.log_path
+    : '日志自动保存失败（程序目录不可写），可用「另存日志」手动保存';
+}
+window.onDone = function(summary) {
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runStatus').textContent = '完成';
+  document.getElementById('openOutBtn').style.display = '';
+  const text = fmtSummary(summary) || '无文件';
+  document.getElementById('logSummary').textContent = text;
+  showLogPath(summary);
+  if (summary.key_path) {
+    lastGeneratedKeyPath = summary.key_path;
+    document.getElementById('keyPathHint').textContent = '还原钥匙已生成: ' + summary.key_path;
+    document.getElementById('restoreKeyPath').value = summary.key_path;
+    document.getElementById('goRestoreBtn').style.display = '';
+  }
+};
+window.onFail = function(summary) {
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runStatus').textContent = '失败';
+  const text = fmtSummary(summary);
+  if (text) document.getElementById('logSummary').textContent = text;
+  showLogPath(summary);
+  alert('处理中断: ' + (summary.error || '未知错误'));
+};
+
+async function openOutputDir() {
+  const d = document.getElementById('outputDir').value.trim();
+  if (d) await pywebview.api.open_dir(d);
+}
+function goToRestoreWithKey() {
+  if (lastGeneratedKeyPath) document.getElementById('restoreKeyPath').value = lastGeneratedKeyPath;
+  switchView('restore');
+}
+async function openLogsDir() {
+  const d = await pywebview.api.open_logs_dir();
+  if (!d) alert('无法打开日志目录');
+}
+async function exportLogs() {
+  const p = await pywebview.api.pick_save_csv();
+  if (!p) return;
+  const ok = await pywebview.api.export_logs(p);
+  alert(ok ? '已保存: ' + p : '暂无日志可保存');
+}
+
+// ---- 一键还原 ----
+async function chooseRestoreKey() {
+  const p = await pywebview.api.pick_open_json();
+  if (p) document.getElementById('restoreKeyPath').value = p;
+}
+async function restoreTextNow() {
+  const kp = document.getElementById('restoreKeyPath').value;
+  const txt = document.getElementById('restoreInputText').value;
+  const res = await pywebview.api.restore_text(kp, txt);
+  if (res.error) { alert('还原失败: ' + res.error); return; }
+  document.getElementById('restoreOutputText').value = res.text || '';
+  document.getElementById('restoreTextHint').textContent = `已还原 ${res.hits || 0} 处代号`;
+}
+function copyRestoredText() {
+  const val = document.getElementById('restoreOutputText').value;
+  if (!val) return;
+  navigator.clipboard && navigator.clipboard.writeText(val);
+  document.getElementById('restoreTextHint').textContent = '已复制到剪贴板';
+}
+async function chooseRestoreInput() {
+  const folder = document.querySelector('input[name=restoreMode]:checked').value === 'folder';
+  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  if (p) {
+    document.getElementById('restoreInputPath').value = p;
+    restoreOutputEditedManually = false;
+    autoFillRestoreOutput();
+  }
+}
+async function chooseRestoreOutput() {
+  const p = await pywebview.api.pick_dir();
+  if (p) {
+    document.getElementById('restoreOutputDir').value = p;
+    restoreOutputEditedManually = true;
+  }
+}
+async function startRestoreFiles() {
+  const kp = document.getElementById('restoreKeyPath').value;
+  const inp = document.getElementById('restoreInputPath').value;
+  const out = document.getElementById('restoreOutputDir').value;
+  if (!kp || !inp || !out) { alert('请选择还原钥匙、待还原文件及输出目录'); return; }
+  document.getElementById('restoreRunBtn').disabled = true;
+  document.getElementById('restoreStatus').textContent = '还原中...';
+  document.getElementById('restoreLogBody').innerHTML = '';
+  document.getElementById('restoreProgBar').style.width = '0';
+  document.getElementById('restoreProgText').textContent = '';
+  const res = await pywebview.api.start_restore(kp, inp, out);
+  if (res && res.error) {
+    document.getElementById('restoreRunBtn').disabled = false;
+    document.getElementById('restoreStatus').textContent = '失败';
+    alert(res.error);
+  }
+}
+window.onRestoreProgress = function(done, total, rec) {
+  const pct = total ? (done*100/total) : 0;
+  document.getElementById('restoreProgBar').style.width = pct + '%';
+  document.getElementById('restoreProgText').textContent = done + '/' + total;
+  if (rec) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${rec.time||''}</td><td>${escapeHtml(rec.path||'')}</td>`
+      + `<td><span class="badge ${rec.status}">${rec.status||''}</span></td>`
+      + `<td>${rec.hits||0}</td><td>${escapeHtml(rec.reason||'')}</td>`;
+    document.getElementById('restoreLogBody').appendChild(tr);
+  }
+};
+window.onRestoreDone = function(summary) {
+  document.getElementById('restoreRunBtn').disabled = false;
+  document.getElementById('restoreStatus').textContent = '完成';
+  alert('还原完成\n' + (fmtSummary(summary) || '无文件'));
+};
+window.onRestoreFail = function(summary) {
+  document.getElementById('restoreRunBtn').disabled = false;
+  document.getElementById('restoreStatus').textContent = '失败';
+  alert('还原中断: ' + (summary.error || '未知错误'));
+};
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>

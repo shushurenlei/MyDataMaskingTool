@@ -28,6 +28,8 @@ build/
 dist/
 *.spec
 rust-poc/target/
+tauri-app/src-tauri/target/
+out_pkg/
 
 # ---- 系统 ----
 .DS_Store

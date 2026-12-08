@@ -1,0 +1,100 @@
+name: 构建 Rust+Tauri 绿色版（Windows & macOS）
+
+on:
+  push:
+    branches: ['rust-tauri-poc']
+    tags: ['v3*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: Windows 启用长路径
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust 缓存
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-app/src-tauri
+
+      - name: 运行 Rust 单元测试
+        working-directory: tauri-app/src-tauri
+        run: cargo test -- --nocapture
+
+      - name: 编译 Release 单文件可执行程序
+        working-directory: tauri-app/src-tauri
+        run: cargo build --release
+
+      - name: 组装 Windows 绿色版目录
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          RULES_JSON: ${{ secrets.RULES_JSON }}
+        run: |
+          $app = 'out_pkg\脱敏工具'
+          New-Item -ItemType Directory -Force -Path "$app\config" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$app\logs"   | Out-Null
+          Copy-Item 'tauri-app\src-tauri\target\release\desensitize-tool.exe' "$app\脱敏工具.exe" -Force
+          Copy-Item 'config\rules.example.json' "$app\config\" -Force
+          Copy-Item 'config\说明.txt'            "$app\config\" -Force
+          if ($env:RULES_JSON) {
+            [System.IO.File]::WriteAllText(
+              "$PWD\$app\config\rules.json", $env:RULES_JSON,
+              (New-Object System.Text.UTF8Encoding $false))
+            Write-Host "已从 Secret 注入映射表"
+          }
+          New-Item -ItemType File -Force -Path "$app\logs\.keep" | Out-Null
+          Get-ChildItem -Recurse $app | Select-Object FullName, Length
+
+      - name: 组装 macOS .app 应用包
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          APP="out_pkg/脱敏工具.app"
+          mkdir -p "$APP/Contents/MacOS/config" "$APP/Contents/MacOS/logs" "$APP/Contents/Resources"
+          cp tauri-app/src-tauri/target/release/desensitize-tool "$APP/Contents/MacOS/脱敏工具"
+          cp config/rules.example.json config/说明.txt "$APP/Contents/MacOS/config/"
+          cat > "$APP/Contents/Info.plist" << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>脱敏工具</string>
+            <key>CFBundleDisplayName</key><string>脱敏工具</string>
+            <key>CFBundleIdentifier</key><string>com.audit.desensitize-tool</string>
+            <key>CFBundleVersion</key><string>3.0.0</string>
+            <key>CFBundleShortVersionString</key><string>3.0.0</string>
+            <key>CFBundleExecutable</key><string>脱敏工具</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          du -sh "$APP"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: 脱敏工具-v3.0-rust-${{ matrix.platform }}
+          path: out_pkg/
+          if-no-files-found: error
