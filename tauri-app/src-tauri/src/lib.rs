@@ -157,47 +157,63 @@ fn save_config(path: String, tables_json: String, state: State<'_, AppState>) ->
 }
 
 #[tauri::command]
-fn pick_open_json(app: AppHandle) -> String {
-    app.dialog()
-        .file()
-        .add_filter("JSON", &["json"])
-        .blocking_pick_file()
-        .and_then(|fp| fp.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+async fn pick_open_json(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
-fn pick_open_doc(app: AppHandle) -> String {
-    app.dialog()
-        .file()
-        .add_filter("Documents", &["docx", "xlsx", "pdf", "txt"])
-        .blocking_pick_file()
-        .and_then(|fp| fp.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+async fn pick_open_doc(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("Documents", &["docx", "xlsx", "pdf", "txt"])
+            .blocking_pick_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
-fn pick_dir(app: AppHandle) -> String {
-    app.dialog()
-        .file()
-        .blocking_pick_folder()
-        .and_then(|fp| fp.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+async fn pick_dir(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .blocking_pick_folder()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
-fn pick_save_csv(app: AppHandle) -> String {
-    app.dialog()
-        .file()
-        .set_file_name("处理日志.csv")
-        .add_filter("CSV", &["csv"])
-        .blocking_save_file()
-        .and_then(|fp| fp.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+async fn pick_save_csv(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name("处理日志.csv")
+            .add_filter("CSV", &["csv"])
+            .blocking_save_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
