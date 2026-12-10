@@ -20,7 +20,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
 pub const VERSION: &str = "v3.0 (Rust)";
@@ -452,6 +452,93 @@ fn export_logs(path: String, state: State<'_, AppState>) -> bool {
     false
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn probe_writable_dir(dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
+    let probe = dir.join(".wv2_write_probe.tmp");
+    fs::File::create(&probe).map_err(|e| format!("写入测试失败: {}", e))?;
+    let _ = fs::remove_file(&probe);
+    Ok(())
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn webview_data_candidates(app: &tauri::App) -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    list.push(exe_dir().join("webview_data"));
+    list.push(std::env::temp_dir().join("desensitize-tool-webview"));
+    if let Ok(local_dir) = app.path().app_local_data_dir() {
+        list.push(local_dir);
+    }
+    list
+}
+
+fn create_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let win_cfg = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("tauri.conf.json 中缺少窗口配置")?;
+
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let mut last_err: Option<String> = None;
+        for dir in webview_data_candidates(app) {
+            match probe_writable_dir(&dir) {
+                Ok(()) => {
+                    diag::step(
+                        "选择 WebView2 数据目录",
+                        true,
+                        &dir.display().to_string(),
+                    );
+                }
+                Err(e) => {
+                    diag::step(
+                        "跳过不可写的 WebView2 候选目录",
+                        false,
+                        &format!("{} ({})", dir.display(), e),
+                    );
+                    last_err = Some(format!("{}: {}", dir.display(), e));
+                    continue;
+                }
+            }
+
+            if app.get_webview_window(&win_cfg.label).is_some() {
+                return Ok(());
+            }
+
+            match WebviewWindowBuilder::from_config(app.handle(), &win_cfg)
+                .and_then(|b| b.data_directory(dir.clone()).build())
+            {
+                Ok(_) => {
+                    diag::step(
+                        "创建 WebView2 主窗口成功",
+                        true,
+                        &format!("数据目录 = {}", dir.display()),
+                    );
+                    return Ok(());
+                }
+                Err(e) => {
+                    let msg = format!("{} -> {}", dir.display(), e);
+                    diag::step("该目录创建 WebView2 窗口失败，尝试下一个候选", false, &msg);
+                    last_err = Some(msg);
+                }
+            }
+        }
+        return Err(last_err
+            .unwrap_or_else(|| "所有 WebView2 数据目录候选均不可用".to_string())
+            .into());
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?.build()?;
+        diag::step("创建主窗口成功", true, "");
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     diag::init(VERSION);
@@ -472,6 +559,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {
+            diag::step("进入 Tauri setup 回调", true, "");
+            create_main_window(app)?;
             let win_names: Vec<String> = app.webview_windows().keys().cloned().collect();
             diag::step(
                 "Tauri setup 回调完成",

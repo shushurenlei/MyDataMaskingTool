@@ -10,6 +10,8 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "离线批量脱敏工具 v3.0",
         "width": 1100,
         "height": 820,
