@@ -294,7 +294,7 @@ if (window.__TAURI__ && !window.pywebview) {
     api: {
       get_version: () => invoke('get_version'),
       get_default_rules_path: () => invoke('get_default_rules_path'),
-      report_ready: () => Promise.resolve(true),
+      report_ready: (detail) => invoke('report_ready', { detail: String(detail || '') }),
       load_rules: (path) => invoke('load_rules', { path }),
       save_config: (path, tablesJson) => invoke('save_config', { path, tablesJson }),
       pick_open_json: () => invoke('pick_open_json'),

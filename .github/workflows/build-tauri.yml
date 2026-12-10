@@ -58,6 +58,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$app\config" | Out-Null
           New-Item -ItemType Directory -Force -Path "$app\logs"   | Out-Null
           Copy-Item 'tauri-app\src-tauri\target\release\desensitize-tool.exe' "$app\脱敏工具.exe" -Force
+          Copy-Item 'scripts\诊断启动.bat'       "$app\诊断启动.bat" -Force
           Copy-Item 'config\rules.example.json' "$app\config\" -Force
           Copy-Item 'config\说明.txt'            "$app\config\" -Force
           if ($env:RULES_JSON) {

@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod diag;
 pub mod engine;
 pub mod logger;
 pub mod mapping;
@@ -95,6 +96,12 @@ fn save_log_csv(logger: &Logger, stamp: &str) -> String {
 #[tauri::command]
 fn get_version() -> String {
     VERSION.to_string()
+}
+
+#[tauri::command]
+fn report_ready(detail: String) -> bool {
+    diag::step("前端界面初始化完成", true, &detail);
+    true
 }
 
 #[tauri::command]
@@ -447,14 +454,35 @@ fn export_logs(path: String, state: State<'_, AppState>) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let _ = fs::create_dir_all(config_dir());
-    let _ = fs::create_dir_all(logs_dir());
+    diag::init(VERSION);
+    diag::install_panic_hook();
 
-    tauri::Builder::default()
+    match fs::create_dir_all(config_dir()) {
+        Ok(_) => diag::step("确保 config 目录存在", true, ""),
+        Err(e) => diag::step("确保 config 目录存在", false, &e.to_string()),
+    }
+    match fs::create_dir_all(logs_dir()) {
+        Ok(_) => diag::step("确保 logs 目录存在", true, ""),
+        Err(e) => diag::step("确保 logs 目录存在", false, &e.to_string()),
+    }
+
+    diag::step("准备初始化 Tauri 与 WebView 窗口", true, "");
+
+    let res = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .setup(|app| {
+            let win_names: Vec<String> = app.webview_windows().keys().cloned().collect();
+            diag::step(
+                "Tauri setup 回调完成",
+                true,
+                &format!("窗口列表: {:?}", win_names),
+            );
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_version,
+            report_ready,
             get_default_rules_path,
             load_rules,
             save_config,
@@ -470,6 +498,23 @@ pub fn run() {
             open_logs_dir,
             export_logs,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(tauri::generate_context!());
+
+    match res {
+        Ok(_) => {
+            diag::step("程序正常退出", true, "");
+        }
+        Err(e) => {
+            let msg = format!("{:?}", e);
+            diag::step("Tauri 启动或运行失败", false, &msg);
+            let lp = diag::log_path_string();
+            diag::show_error_dialog(
+                "脱敏工具 - 启动失败",
+                &format!(
+                    "程序启动失败：\n{}\n\n诊断日志已保存到：\n{}\n\n请将该日志文件发给技术支持排查。\n（若为 Windows 10，请确认已安装 Microsoft Edge WebView2 Runtime）",
+                    msg, lp
+                ),
+            );
+        }
+    }
 }
