@@ -207,7 +207,6 @@ tbody tr.selected{background:#dbeafe}
         <h2 style="margin-bottom:0">处理日志 <span class="muted" id="logSummary" style="font-weight:400;margin-left:8px"></span></h2>
         <div style="display:flex;gap:6px">
           <button class="btn btn-sm btn-ghost" onclick="openLogsDir()">打开日志目录</button>
-          <button class="btn btn-sm btn-ghost" onclick="exportLogs()">另存日志</button>
         </div>
       </div>
       <div class="scroll" style="max-height:200px">
@@ -300,13 +299,11 @@ if (window.__TAURI__ && !window.pywebview) {
       pick_open_json: () => invoke('pick_open_json'),
       pick_open_doc: () => invoke('pick_open_doc'),
       pick_dir: () => invoke('pick_dir'),
-      pick_save_csv: () => invoke('pick_save_csv'),
       inspect_xlsx_columns: (path) => invoke('inspect_xlsx_columns', { path }),
       start_desensitize: (inputPath, outputDir, options) =>
         invoke('start_desensitize', { inputPath, outputDir, options }),
       open_dir: (path) => invoke('open_dir', { path }),
       open_logs_dir: () => invoke('open_logs_dir'),
-      export_logs: (path) => invoke('export_logs', { path }),
       restore_text: (keyPath, text) => invoke('restore_text', { keyPath, text }),
       start_restore: (keyPath, inputPath, outputDir) =>
         invoke('start_restore', { keyPath, inputPath, outputDir }),
@@ -666,7 +663,7 @@ function fmtSummary(summary) {
 function showLogPath(summary) {
   document.getElementById('logPath').textContent = summary.log_path
     ? '日志已保存: ' + summary.log_path
-    : '日志自动保存失败（程序目录不可写），可用「另存日志」手动保存';
+    : '日志自动保存失败（程序目录不可写）';
 }
 window.onDone = function(summary) {
   document.getElementById('runBtn').disabled = false;
@@ -702,12 +699,6 @@ function goToRestoreWithKey() {
 async function openLogsDir() {
   const d = await pywebview.api.open_logs_dir();
   if (!d) alert('无法打开日志目录');
-}
-async function exportLogs() {
-  const p = await pywebview.api.pick_save_csv();
-  if (!p) return;
-  const ok = await pywebview.api.export_logs(p);
-  alert(ok ? '已保存: ' + p : '暂无日志可保存');
 }
 
 // ---- 一键还原 ----

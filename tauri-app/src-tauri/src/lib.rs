@@ -208,22 +208,6 @@ async fn pick_dir(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-async fn pick_save_csv(app: AppHandle) -> String {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .set_file_name("处理日志.csv")
-            .add_filter("CSV", &["csv"])
-            .blocking_save_file()
-            .and_then(|fp| fp.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default()
-}
-
-#[tauri::command]
 fn inspect_xlsx_columns(path: String) -> serde_json::Value {
     let p = Path::new(&path);
     if !p.is_file() || !path.to_lowercase().ends_with(".xlsx") {
@@ -441,17 +425,6 @@ fn open_logs_dir() -> String {
     open_dir(logs_dir().to_string_lossy().into_owned())
 }
 
-#[tauri::command]
-fn export_logs(path: String, state: State<'_, AppState>) -> bool {
-    let guard = state.last_logger.lock().unwrap();
-    if let Some(ref logger) = *guard {
-        if !logger.records.is_empty() {
-            return logger.export_csv(Path::new(&path)).is_ok();
-        }
-    }
-    false
-}
-
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn probe_writable_dir(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
@@ -578,14 +551,12 @@ pub fn run() {
             pick_open_json,
             pick_open_doc,
             pick_dir,
-            pick_save_csv,
             inspect_xlsx_columns,
             start_desensitize,
             restore_text,
             start_restore,
             open_dir,
             open_logs_dir,
-            export_logs,
         ])
         .run(tauri::generate_context!());
 
