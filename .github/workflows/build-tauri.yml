@@ -87,8 +87,8 @@ jobs:
             <key>CFBundleName</key><string>脱敏工具</string>
             <key>CFBundleDisplayName</key><string>脱敏工具</string>
             <key>CFBundleIdentifier</key><string>com.audit.desensitize-tool</string>
-            <key>CFBundleVersion</key><string>3.0.0</string>
-            <key>CFBundleShortVersionString</key><string>3.0.0</string>
+            <key>CFBundleVersion</key><string>3.0.1</string>
+            <key>CFBundleShortVersionString</key><string>3.0.1</string>
             <key>CFBundleExecutable</key><string>desensitize-tool</string>
             <key>CFBundleIconFile</key><string>icon.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -102,7 +102,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: 脱敏工具-v3.0-rust-${{ matrix.platform }}
+          name: 脱敏工具-rust-${{ matrix.platform }}
           path: out_pkg/
           if-no-files-found: error
 
@@ -121,8 +121,8 @@ jobs:
         run: |
           mkdir -p release_assets
           TAG="${GITHUB_REF_NAME}"
-          (cd artifacts/脱敏工具-v3.0-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows.zip" .)
-          (cd artifacts/脱敏工具-v3.0-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos.zip" .)
+          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows.zip" .)
+          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos.zip" .)
           ls -lh release_assets/
 
       - name: 自动发布到 GitHub Releases

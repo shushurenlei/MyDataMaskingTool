@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "desensitize-tool"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

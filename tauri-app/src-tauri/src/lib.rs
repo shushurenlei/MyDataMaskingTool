@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
-pub const VERSION: &str = "v3.0 (Rust)";
+pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), " (Rust)");
 
 #[derive(Default)]
 pub struct AppState {
