@@ -55,7 +55,7 @@ cargo build --release    # 编译可执行文件
 
 ### 发版与自动更新
 
-1. 在仓库 Secrets 配置 `TAURI_SIGNING_PRIVATE_KEY` 与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（`npx @tauri-apps/cli@2 signer generate` 生成密钥对，公钥已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`）。
+1. 在仓库 Secrets 配置 `TAURI_SIGNING_PRIVATE_KEY`（`npx @tauri-apps/cli@2 signer generate` 生成密钥对，公钥已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`）。当前密钥未设置密码，因此无需配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；如改用带密码的密钥，再在 workflow 中补上该环境变量。
 2. 执行 `scripts/release.sh 3.1.0 "更新说明"`：同步版本号、提交、打 tag 并推送。
 3. GitHub Actions 自动完成：
    - 运行 `cargo test --release`
