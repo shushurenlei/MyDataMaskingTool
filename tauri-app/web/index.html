@@ -78,8 +78,10 @@ tbody tr.selected{background:#dbeafe}
   <div class="header">
     <h1>离线批量脱敏工具 <span id="verTag" style="font-size:13px;color:var(--muted);font-weight:400"></span></h1>
     <div class="nav-tabs">
+      <button class="nav-tab" id="navUpdate" onclick="checkUpdateNow()" title="检查新版本（需要联网）">检查更新</button>
       <button class="nav-tab active" id="navMask" onclick="switchView('mask')">批量脱敏</button>
-      <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原（一级保密）</button>
+      <button class="nav-tab" id="navPatterns" onclick="switchView('patterns')">通用规则</button>
+      <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原</button>
     </div>
   </div>
 
@@ -88,12 +90,13 @@ tbody tr.selected{background:#dbeafe}
     <div class="card" style="padding:10px 14px">
       <div class="row" style="justify-content:space-between;margin-bottom:0">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-weight:600;font-size:13px">映射规则：</span>
+          <span style="font-weight:600;font-size:13px">公司映射（用户自定义）：</span>
           <span class="muted" id="rulesHint">正在加载映射配置…</span>
         </div>
         <div style="display:flex;gap:6px">
           <button class="btn btn-sm btn-ghost" id="toggleRulesBtn" onclick="toggleRulesPanel()">展开编辑</button>
-          <button class="btn btn-sm" onclick="chooseRules()">更换文件</button>
+          <button class="btn btn-sm" onclick="chooseRules()">导入/更换</button>
+          <button class="btn btn-sm btn-ghost" onclick="newMapping()">新建空表</button>
         </div>
       </div>
       <div id="rulesPanel" style="display:none;margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
@@ -187,6 +190,37 @@ tbody tr.selected{background:#dbeafe}
           </div>
         </div>
       </div>
+
+      <div class="level-box" id="commonOptsBox" style="margin-top:9px">
+        <div class="level-opts">
+          <label><input type="checkbox" id="stripMetadata"> 清理文档元数据（作者/公司/标题等）</label>
+          <label><input type="checkbox" id="verifyResidue" checked> 处理完成后复查残留</label>
+          <label><input type="checkbox" id="rejectOnResidue"> 有残留时拒绝输出</label>
+        </div>
+        <div class="row" style="margin-top:8px;margin-bottom:0">
+          <input type="text" id="ignoreWords" placeholder="忽略词（不脱敏，逗号分隔，如 人民币,集团）">
+        </div>
+      </div>
+    </div>
+
+    <!-- ②.5 审阅（可选） -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:0">
+        <h2 style="margin-bottom:0">③ 处理前审阅（可选）</h2>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" onclick="scanInput()">扫描命中项</button>
+          <button class="btn btn-sm btn-ghost" onclick="toggleReviewPanel()">收起/展开</button>
+        </div>
+      </div>
+      <div id="reviewPanel" style="display:none;margin-top:8px">
+        <div class="muted" id="scanHint">点击「扫描命中项」查看待脱敏内容，勾掉的项目将保持原样不脱敏。</div>
+        <div class="scroll" style="max-height:220px;margin-top:6px">
+          <table id="scanTable">
+            <thead><tr><th style="width:36px"></th><th style="width:120px">类型</th><th>原值</th><th style="width:70px">次数</th></tr></thead>
+            <tbody id="scanBody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <!-- ③ 开始脱敏与快捷操作 -->
@@ -204,7 +238,7 @@ tbody tr.selected{background:#dbeafe}
     <!-- ④ 处理日志 -->
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:6px">
-        <h2 style="margin-bottom:0">处理日志 <span class="muted" id="logSummary" style="font-weight:400;margin-left:8px"></span></h2>
+        <h2 style="margin-bottom:0">⑤ 处理日志 <span class="muted" id="logSummary" style="font-weight:400;margin-left:8px"></span></h2>
         <div style="display:flex;gap:6px">
           <button class="btn btn-sm btn-ghost" onclick="openLogsDir()">打开日志目录</button>
         </div>
@@ -218,6 +252,104 @@ tbody tr.selected{background:#dbeafe}
       <div class="muted" id="logPath" style="margin-top:6px"></div>
     </div>
   </div><!-- /viewMask -->
+
+  <div id="viewPatterns" style="display:none">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <div>
+          <h2 style="margin-bottom:2px">通用敏感规则包（config/patterns.json）</h2>
+          <span class="muted" id="patternsHint">正在加载规则包…</span>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" onclick="choosePatterns()">导入规则包</button>
+          <button class="btn btn-sm btn-primary" onclick="savePatterns()">保存规则包</button>
+        </div>
+      </div>
+      <div class="row">
+        <input type="text" id="patternsPath" placeholder="规则包路径">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>占位符模板与忽略词</h2>
+      <div class="row">
+        <label class="muted" style="min-width:110px">代号模板</label>
+        <input type="text" id="phTemplate" placeholder="{prefix}{seq:03}">
+        <label class="muted" style="min-width:80px">默认前缀</label>
+        <input type="text" id="phDefaultPrefix" placeholder="字段_" style="max-width:130px">
+      </div>
+      <div class="row">
+        <label class="muted" style="min-width:110px">人名前缀</label>
+        <input type="text" id="phNamePrefix" placeholder="人物_" style="max-width:130px">
+        <label class="muted" style="min-width:80px">尾号后缀</label>
+        <input type="text" id="phTailSuffix" placeholder="(尾号{tail})">
+        <label class="muted" style="min-width:60px">尾号长度</label>
+        <input type="text" id="phTailLen" value="4" style="max-width:70px">
+      </div>
+      <div class="row">
+        <label class="muted" style="min-width:110px">忽略词</label>
+        <textarea id="patternsIgnore" rows="2" placeholder="命中这些词时不替换（逗号或换行分隔）"></textarea>
+      </div>
+      <div class="muted">占位符示例：<span id="phPreview"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin-bottom:0">识别规则</h2>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" onclick="addPatternRule()">新增规则</button>
+          <button class="btn btn-sm btn-ghost" onclick="delPatternRule()">删除选中规则</button>
+        </div>
+      </div>
+      <div class="scroll" style="max-height:300px">
+        <table id="patternTable">
+          <thead><tr>
+            <th style="width:44px">启用</th><th style="width:90px">ID</th><th style="width:100px">名称</th>
+            <th style="width:80px">类型</th><th>匹配内容</th><th style="width:90px">动作</th>
+            <th style="width:90px">可逆</th><th style="width:70px">优先级</th>
+          </tr></thead>
+          <tbody id="patternBody"></tbody>
+        </table>
+      </div>
+      <div class="muted" style="margin-top:6px">双击规则行可编辑完整配置（前缀、校验器、上下文词、忽略词、保留前后缀等）。</div>
+    </div>
+
+    <div class="card">
+      <h2>人名识别配置</h2>
+      <div class="level-opts">
+        <label><input type="checkbox" id="nerEnabled"> 启用离线中文人名识别</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <textarea id="nerNonNames" rows="3" placeholder="非人名词（逗号或换行分隔）"></textarea>
+      </div>
+      <div class="row">
+        <textarea id="nerSurnames" rows="2" placeholder="单姓字符串"></textarea>
+      </div>
+      <div class="row">
+        <textarea id="nerCompounds" rows="2" placeholder="复姓列表（逗号分隔）"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>规则测试沙箱</h2>
+      <div class="row">
+        <textarea id="sandboxText" rows="3" placeholder="输入一段文本，测试当前映射表 + 规则包的命中与替换结果"></textarea>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary btn-sm" onclick="runSandbox()">测试</button>
+        <span class="muted" id="sandboxHint"></span>
+      </div>
+      <div class="scroll" style="max-height:140px;margin-top:6px">
+        <table id="sandboxTable">
+          <thead><tr><th style="width:120px">类型</th><th>命中值</th></tr></thead>
+          <tbody id="sandboxHits"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <textarea id="sandboxOutput" rows="3" readonly placeholder="替换结果…"></textarea>
+      </div>
+    </div>
+  </div>
 
   <div id="viewRestore" style="display:none">
     <div class="card">
@@ -273,6 +405,29 @@ tbody tr.selected{background:#dbeafe}
   </div>
 </div>
 
+<div class="modal-overlay" id="updateModal">
+  <div class="modal">
+    <h3>软件更新</h3>
+    <div id="updateBody" style="font-size:13px;line-height:1.6"></div>
+    <div class="progress" id="updateProgressBox" style="display:none"><div id="updateProgBar"></div><span id="updateProgText"></span></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeUpdateModal()">关闭</button>
+      <button class="btn btn-primary" id="updateInstallBtn" onclick="installUpdateNow()" style="display:none">立即更新并重启</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="patternModal">
+  <div class="modal" style="width:640px">
+    <h3 id="patternModalTitle">编辑规则</h3>
+    <div id="patternModalFields"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closePatternModal()">取消</button>
+      <button class="btn btn-primary" onclick="submitPatternModal()">确定</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="editModal">
   <div class="modal">
     <h3 id="modalTitle">映射行</h3>
@@ -307,6 +462,13 @@ if (window.__TAURI__ && !window.pywebview) {
       restore_text: (keyPath, text) => invoke('restore_text', { keyPath, text }),
       start_restore: (keyPath, inputPath, outputDir) =>
         invoke('start_restore', { keyPath, inputPath, outputDir }),
+      get_patterns: () => invoke('get_patterns'),
+      save_patterns: (path, configJson) => invoke('save_patterns', { path, configJson }),
+      load_patterns_file: (path) => invoke('load_patterns_file', { path }),
+      scan_input: (inputPath, options) => invoke('scan_input', { inputPath, options }),
+      test_patterns: (text, options, configJson) => invoke('test_patterns', { text, options, configJson }),
+      check_update: () => invoke('check_update'),
+      install_update: () => invoke('install_update'),
     }
   };
   listen('mask-progress', (e) => {
@@ -321,6 +483,9 @@ if (window.__TAURI__ && !window.pywebview) {
   });
   listen('restore-done', (e) => window.onRestoreDone && window.onRestoreDone(e.payload || {}));
   listen('restore-fail', (e) => window.onRestoreFail && window.onRestoreFail(e.payload || {}));
+  listen('update-progress', (e) => window.onUpdateProgress && window.onUpdateProgress(e.payload || {}));
+  listen('update-done', (e) => window.onUpdateDone && window.onUpdateDone(e.payload || {}));
+  listen('update-error', (e) => window.onUpdateError && window.onUpdateError(e.payload || {}));
 }
 
 const TABLE_SPECS = {
@@ -355,6 +520,7 @@ async function initApp() {
       document.getElementById('verTag').textContent = await pywebview.api.get_version();
     } catch (_) {}
     await loadRules(true);
+    await loadPatterns(true);
     await pywebview.api.report_ready('映射配置路径 = ' + path);
   } catch (e) {
     document.getElementById('rulesHint').textContent = '初始化失败：' + e;
@@ -389,9 +555,12 @@ function toggleL1Advanced() {
 
 function switchView(v) {
   document.getElementById('viewMask').style.display = v === 'mask' ? '' : 'none';
+  document.getElementById('viewPatterns').style.display = v === 'patterns' ? '' : 'none';
   document.getElementById('viewRestore').style.display = v === 'restore' ? '' : 'none';
   document.getElementById('navMask').classList.toggle('active', v === 'mask');
+  document.getElementById('navPatterns').classList.toggle('active', v === 'patterns');
   document.getElementById('navRestore').classList.toggle('active', v === 'restore');
+  if (v === 'patterns' && !patternsLoaded) loadPatterns();
 }
 
 function selectLevel(lv) {
@@ -490,7 +659,7 @@ async function loadRules(silent) {
   const res = await pywebview.api.load_rules(path);
   const hint = document.getElementById('rulesHint');
   if (res && res.error) {
-    hint.textContent = silent ? '未找到映射配置（点击「展开编辑」可录入，或选「更换文件」）' : '';
+    hint.textContent = silent ? '未找到映射配置（可点击「展开编辑」录入，或「导入/更换」已有文件）' : '';
     if (!silent) alert('加载失败: ' + res.error);
     return;
   }
@@ -499,11 +668,20 @@ async function loadRules(silent) {
                others: res.tables.others || [] };
     const c = res.counts || {};
     const stat = `公司 ${c.rows || 0} · 银行 ${c.banks || 0} · 其他 ${c.others || 0}`;
-    hint.textContent = (res.from_builtin ? '已加载内置规则：' : '已加载：') + stat;
-    if (res.from_builtin) document.getElementById('rulesPath').value = res.save_path;
+    hint.textContent = (res.missing ? '尚未导入映射表（当前为空）：' : '已加载：') + stat;
     renderTabs();
     renderRules();
   }
+}
+
+function newMapping() {
+  if (tables.rows.length + tables.banks.length + tables.others.length) {
+    if (!confirm('当前映射表尚未保存也可能被丢弃，确定新建空表？')) return;
+  }
+  tables = { rows: [], banks: [], others: [] };
+  renderTabs();
+  renderRules();
+  document.getElementById('rulesHint').textContent = '已新建空表：请录入或导入映射表后点「保存配置」';
 }
 
 function nextSeq() {
@@ -595,6 +773,10 @@ function collectDesensitizeOptions() {
   const builtins = Array.from(document.querySelectorAll('.l1-builtin:checked')).map(el => el.value);
   const custom_fields = document.getElementById('customFields').value
     .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const ignore_words = document.getElementById('ignoreWords').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const ignore_tokens = Array.from(document.querySelectorAll('#scanBody input:not(:checked)'))
+    .map(el => el.dataset.value).filter(Boolean);
   const column_rules = {};
   document.querySelectorAll('#xlsxColsBox select[data-col-idx]').forEach(sel => {
     const h = xlsxHeaders[parseInt(sel.dataset.colIdx, 10)];
@@ -606,8 +788,224 @@ function collectDesensitizeOptions() {
     whitelist: wl,
     builtins,
     custom_fields,
+    ignore_words,
+    ignore_tokens,
     column_rules,
+    strip_metadata: document.getElementById('stripMetadata').checked,
+    verify_residue: document.getElementById('verifyResidue').checked,
+    reject_on_residue: document.getElementById('rejectOnResidue').checked,
   };
+}
+
+// ---- 处理前审阅 ----
+function toggleReviewPanel() {
+  const p = document.getElementById('reviewPanel');
+  p.style.display = p.style.display === 'none' ? '' : 'none';
+}
+async function scanInput() {
+  const input = document.getElementById('inputPath').value.trim();
+  if (!input) { alert('请先选择待脱敏文件或文件夹'); return; }
+  document.getElementById('reviewPanel').style.display = '';
+  document.getElementById('scanHint').textContent = '扫描中…';
+  const res = await pywebview.api.scan_input(input, collectDesensitizeOptions());
+  if (res && res.error) { document.getElementById('scanHint').textContent = '扫描失败: ' + res.error; return; }
+  const items = res.items || [];
+  const body = document.getElementById('scanBody');
+  body.innerHTML = items.map((it, i) => `
+    <tr>
+      <td><input type="checkbox" checked data-idx="${i}" data-value="${escapeHtml(it.value)}"></td>
+      <td>${escapeHtml(it.label || '')}</td>
+      <td title="${escapeHtml(it.value)}">${escapeHtml(it.value)}</td>
+      <td>${it.count || 0}</td>
+    </tr>`).join('');
+  const unread = (res.unreadable || []).length;
+  document.getElementById('scanHint').textContent =
+    `已扫描 ${res.scanned_files || 0} 个文件，发现 ${items.length} 类敏感项`
+    + (unread ? `（${unread} 个文件无法读取）` : '')
+    + '。取消勾选的项目将保持原样不脱敏。';
+}
+
+// ---- 通用规则包 ----
+let patternsCfg = null;
+let patternsPath = '';
+let patternsLoaded = false;
+let patternsSelected = -1;
+let patternEditIndex = -1;
+
+async function loadPatterns(silent) {
+  const res = await pywebview.api.get_patterns();
+  if (!res || res.error) { document.getElementById('patternsHint').textContent = '加载规则包失败'; return; }
+  patternsCfg = res.config;
+  patternsPath = res.path || '';
+  patternsLoaded = true;
+  document.getElementById('patternsPath').value = patternsPath;
+  document.getElementById('patternsHint').textContent =
+    (res.builtin ? '当前使用内置默认规则包（保存后将写入 ' : '已加载：') + patternsPath +
+    (res.builtin ? '）' : '');
+  renderPatternsForm();
+  renderPatternTable();
+}
+
+function renderPatternsForm() {
+  if (!patternsCfg) return;
+  const ph = patternsCfg.placeholder || {};
+  document.getElementById('phTemplate').value = ph.code_template || '';
+  document.getElementById('phDefaultPrefix').value = ph.default_prefix || '';
+  document.getElementById('phNamePrefix').value = ph.name_prefix || '';
+  document.getElementById('phTailSuffix').value = ph.tail_suffix || '';
+  document.getElementById('phTailLen').value = ph.tail_len || 4;
+  document.getElementById('phPreview').textContent =
+    (ph.code_template || '{prefix}{seq:03}').replace('{prefix}', ph.default_prefix || '字段_')
+      .replace('{seq:03}', '001').replace('{seq}', '1')
+    + ' ，' + (ph.tail_suffix || '(尾号{tail})').replace('{tail}', '1234');
+  document.getElementById('patternsIgnore').value = (patternsCfg.ignore_words || []).join('，');
+  const ner = patternsCfg.ner || {};
+  document.getElementById('nerEnabled').checked = !!ner.enabled;
+  document.getElementById('nerNonNames').value = (ner.non_name_words || []).join('，');
+  document.getElementById('nerSurnames').value = ner.surnames || '';
+  document.getElementById('nerCompounds').value = (ner.compound_surnames || []).join('，');
+}
+
+function renderPatternTable() {
+  if (!patternsCfg) return;
+  const body = document.getElementById('patternBody');
+  body.innerHTML = '';
+  (patternsCfg.rules || []).forEach((r, i) => {
+    const tr = document.createElement('tr');
+    tr.onclick = () => { patternsSelected = i; };
+    tr.ondblclick = () => editPatternRule(i);
+    tr.innerHTML = `<td><input type="checkbox" ${r.enabled ? 'checked' : ''} onclick="event.stopPropagation();toggleRuleEnabled(${i}, this.checked)"></td>`
+      + `<td>${escapeHtml(r.id || '')}</td>`
+      + `<td title="${escapeHtml(r.label || '')}">${escapeHtml(r.label || '')}</td>`
+      + `<td>${r.kind === 'literal' ? '关键词' : '正则'}</td>`
+      + `<td title="${escapeHtml(r.pattern || '')}">${escapeHtml(r.pattern || '')}</td>`
+      + `<td>${actionLabel(r.action)}</td>`
+      + `<td>${r.action && r.action.reversible ? '可逆' : (r.action && r.action.kind === 'code' ? '不可逆' : '-')}</td>`
+      + `<td>${r.priority ?? 100}</td>`;
+    body.appendChild(tr);
+  });
+}
+function actionLabel(action) {
+  const a = action || {};
+  return { code: '代号', mask: '掩码', placeholder: '固定占位', remove: '删除' }[a.kind] || a.kind || '代号';
+}
+function toggleRuleEnabled(i, checked) {
+  patternsCfg.rules[i].enabled = checked;
+  renderPatternTable();
+}
+function addPatternRule() {
+  patternsCfg.rules = patternsCfg.rules || [];
+  patternsCfg.rules.push({
+    id: 'rule_' + Date.now(), label: '自定义规则', kind: 'literal', pattern: '',
+    capture_group: 0, prefix: '字段_', enabled: true, levels: [1], case_sensitive: false,
+    whole_word: false, validators: [], context_words: [], context_chars: 12, priority: 100,
+    action: { type: 'code', reversible: true, keep_head: 0, keep_tail: 0, mask_char: '', replacement: '' },
+  });
+  renderPatternTable();
+  editPatternRule(patternsCfg.rules.length - 1);
+}
+function delPatternRule() {
+  if (patternsSelected < 0) { alert('请先单击选中一条规则'); return; }
+  patternsCfg.rules.splice(patternsSelected, 1);
+  patternsSelected = -1;
+  renderPatternTable();
+}
+function editPatternRule(i) {
+  patternEditIndex = i;
+  const r = patternsCfg.rules[i];
+  document.getElementById('patternModalTitle').textContent = '编辑规则: ' + (r.id || '');
+  const box = document.getElementById('patternModalFields');
+  const fields = [
+    ['id', 'ID', r.id || ''],
+    ['label', '名称', r.label || ''],
+    ['kind', '类型（literal 关键词 / regex 正则）', r.kind || 'regex'],
+    ['pattern', '匹配内容', r.pattern || ''],
+    ['prefix', '代号前缀', r.prefix || ''],
+    ['priority', '优先级（数值越大越优先）', r.priority ?? 100],
+    ['action_type', '动作（code / mask / placeholder / remove）', (r.action || {}).kind || 'code'],
+    ['reversible', '可逆（true / false）', String(!!(r.action || {}).reversible)],
+    ['keep_head', '保留前缀位数（掩码/尾号）', (r.action || {}).keep_head ?? 0],
+    ['keep_tail', '保留后缀位数（掩码/尾号）', (r.action || {}).keep_tail ?? 0],
+    ['mask_char', '掩码字符', (r.action || {}).mask_char || ''],
+    ['replacement', '固定占位文本（placeholder 动作）', (r.action || {}).replacement || ''],
+    ['validators', '校验器（逗号分隔：cn_id / luhn / digits）', (r.validators || []).join(',')],
+    ['context_words', '上下文词（逗号分隔，需邻近出现）', (r.context_words || []).join(',')],
+    ['capture_group', '捕获组序号（可留空）', r.capture_group ?? ''],
+  ];
+  box.innerHTML = fields.map(([k, label, v]) => `
+    <label>${label}</label><input type="text" id="pf_${k}" value="${escapeHtml(String(v))}">`).join('');
+  document.getElementById('patternModal').classList.add('show');
+}
+function closePatternModal() { document.getElementById('patternModal').classList.remove('show'); }
+function submitPatternModal() {
+  const val = k => document.getElementById('pf_' + k).value.trim();
+  const r = patternsCfg.rules[patternEditIndex];
+  r.id = val('id'); r.label = val('label'); r.kind = val('kind') || 'regex';
+  r.pattern = val('pattern'); r.prefix = val('prefix');
+  r.priority = parseInt(val('priority'), 10) || 100;
+  const cg = val('capture_group');
+  r.capture_group = cg === '' ? null : parseInt(cg, 10);
+  r.validators = val('validators').split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  r.context_words = val('context_words').split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  r.action = {
+    type: val('action_type') || 'code',
+    reversible: val('reversible').toLowerCase() === 'true',
+    keep_head: parseInt(val('keep_head'), 10) || 0,
+    keep_tail: parseInt(val('keep_tail'), 10) || 0,
+    mask_char: val('mask_char'),
+    replacement: val('replacement'),
+  };
+  closePatternModal();
+  renderPatternTable();
+}
+function syncPatternsForm() {
+  if (!patternsCfg) patternsCfg = {};
+  patternsCfg.placeholder = patternsCfg.placeholder || {};
+  const ph = patternsCfg.placeholder;
+  ph.code_template = document.getElementById('phTemplate').value.trim() || '{prefix}{seq:03}';
+  ph.default_prefix = document.getElementById('phDefaultPrefix').value.trim() || '字段_';
+  ph.name_prefix = document.getElementById('phNamePrefix').value.trim() || '人物_';
+  ph.tail_suffix = document.getElementById('phTailSuffix').value.trim() || '(尾号{tail})';
+  ph.tail_len = parseInt(document.getElementById('phTailLen').value, 10) || 4;
+  patternsCfg.ignore_words = document.getElementById('patternsIgnore').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  patternsCfg.ner = patternsCfg.ner || {};
+  patternsCfg.ner.enabled = document.getElementById('nerEnabled').checked;
+  patternsCfg.ner.non_name_words = document.getElementById('nerNonNames').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  patternsCfg.ner.surnames = document.getElementById('nerSurnames').value.trim();
+  patternsCfg.ner.compound_surnames = document.getElementById('nerCompounds').value
+    .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+}
+async function savePatterns() {
+  syncPatternsForm();
+  const path = document.getElementById('patternsPath').value.trim() || patternsPath;
+  const res = await pywebview.api.save_patterns(path, JSON.stringify(patternsCfg));
+  if (res && res.ok) alert('规则包已保存: ' + res.path);
+  else alert('保存失败: ' + ((res && res.error) || '未知错误'));
+}
+async function choosePatterns() {
+  const p = await pywebview.api.pick_open_json();
+  if (!p) return;
+  const res = await pywebview.api.load_patterns_file(p);
+  if (res && res.error) { alert('加载规则包失败: ' + res.error); return; }
+  patternsCfg = res.config;
+  patternsPath = p;
+  patternsLoaded = true;
+  document.getElementById('patternsPath').value = p;
+  document.getElementById('patternsHint').textContent = '已加载：' + p;
+  renderPatternsForm();
+  renderPatternTable();
+}
+async function runSandbox() {
+  syncPatternsForm();
+  const text = document.getElementById('sandboxText').value;
+  const res = await pywebview.api.test_patterns(text, collectDesensitizeOptions(), JSON.stringify(patternsCfg));
+  if (res && res.error) { document.getElementById('sandboxHint').textContent = '测试失败: ' + res.error; return; }
+  document.getElementById('sandboxHint').textContent = `命中 ${(res.hits || []).length} 项`;
+  document.getElementById('sandboxHits').innerHTML = (res.hits || []).map(h =>
+    `<tr><td>${escapeHtml(h.label || '')}</td><td>${escapeHtml(h.value || '')}</td></tr>`).join('');
+  document.getElementById('sandboxOutput').value = res.output || '';
 }
 
 async function startDesensitize() {
@@ -621,10 +1019,14 @@ async function startDesensitize() {
   const opts = collectDesensitizeOptions();
   const total = tables.rows.length + tables.banks.length + tables.others.length;
   if (opts.level === 3 && !tables.rows.length) {
-    alert('三级保密需要至少一条公司映射规则'); return;
+    alert('三级保密需要至少一条公司映射规则，请先导入映射表'); return;
   }
   if (opts.level === 2 && !total && !opts.enable_ner) {
     alert('请先加载映射配置或开启自动人名识别'); return;
+  }
+  if (opts.level === 1 && !total && !opts.enable_ner
+      && !opts.builtins.length && !opts.custom_fields.length) {
+    alert('当前没有可用的脱敏规则：请导入映射表、勾选内置规则或添加自定义关键词'); return;
   }
   document.getElementById('runBtn').disabled = true;
   document.getElementById('openOutBtn').style.display = 'none';
@@ -669,7 +1071,12 @@ window.onDone = function(summary) {
   document.getElementById('runBtn').disabled = false;
   document.getElementById('runStatus').textContent = '完成';
   document.getElementById('openOutBtn').style.display = '';
-  const text = fmtSummary(summary) || '无文件';
+  let text = fmtSummary(summary) || '无文件';
+  if (typeof summary.residue_count === 'number') {
+    text += summary.residue_count > 0
+      ? ` / ⚠ 残留复查: ${summary.residue_count} 个文件仍含敏感内容`
+      : ' / 残留复查: 通过';
+  }
   document.getElementById('logSummary').textContent = text;
   showLogPath(summary);
   if (summary.key_path) {
@@ -775,6 +1182,73 @@ window.onRestoreFail = function(summary) {
   document.getElementById('restoreStatus').textContent = '失败';
   alert('还原中断: ' + (summary.error || '未知错误'));
 };
+
+// ---- 软件更新 ----
+let updateVersion = '';
+function closeUpdateModal() { document.getElementById('updateModal').classList.remove('show'); }
+async function checkUpdateNow() {
+  document.getElementById('updateBody').innerHTML = '正在检查更新…';
+  document.getElementById('updateInstallBtn').style.display = 'none';
+  document.getElementById('updateProgressBox').style.display = 'none';
+  document.getElementById('updateModal').classList.add('show');
+  let res;
+  try {
+    res = await pywebview.api.check_update();
+  } catch (e) {
+    res = { error: String(e) };
+  }
+  if (res && res.error) {
+    document.getElementById('updateBody').innerHTML =
+      '检查失败：' + escapeHtml(res.error) + '<br><span class="muted">本工具离线可用，检查更新失败不影响正常使用。</span>';
+    return;
+  }
+  if (!res || !res.available) {
+    document.getElementById('updateBody').innerHTML =
+      '当前已是最新版本（' + escapeHtml(res && res.current_version || '') + '）。';
+    return;
+  }
+  updateVersion = res.version || '';
+  const notes = (res.notes || '').trim() || '常规维护与体验优化';
+  document.getElementById('updateBody').innerHTML =
+    `发现新版本 <b>v${escapeHtml(updateVersion)}</b>（当前 ${escapeHtml(res.current_version || '')}）`
+    + `<div class="scroll" style="max-height:160px;margin-top:8px;padding:8px;white-space:pre-wrap">${escapeHtml(notes)}</div>`;
+  document.getElementById('updateInstallBtn').style.display = '';
+}
+async function installUpdateNow() {
+  const btn = document.getElementById('updateInstallBtn');
+  btn.disabled = true;
+  btn.textContent = '更新中…';
+  document.getElementById('updateProgressBox').style.display = '';
+  document.getElementById('updateProgBar').style.width = '0';
+  document.getElementById('updateProgText').textContent = '准备下载…';
+  const res = await pywebview.api.install_update();
+  if (res && res.error) {
+    btn.disabled = false;
+    btn.textContent = '立即更新并重启';
+    document.getElementById('updateBody').innerHTML +=
+      `<div style="color:var(--err);margin-top:8px">${escapeHtml(res.error)}</div>`;
+  }
+}
+window.onUpdateProgress = function(p) {
+  const total = p.total || 0;
+  const pct = total ? Math.min(100, Math.round((p.downloaded || 0) * 100 / total)) : 35;
+  document.getElementById('updateProgBar').style.width = pct + '%';
+  document.getElementById('updateProgText').textContent = total
+    ? `已下载 ${(p.downloaded / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`
+    : '下载中…';
+};
+window.onUpdateDone = function() {
+  document.getElementById('updateProgBar').style.width = '100%';
+  document.getElementById('updateProgText').textContent = '安装完成，正在重启…';
+};
+window.onUpdateError = function(p) {
+  const btn = document.getElementById('updateInstallBtn');
+  btn.disabled = false;
+  btn.textContent = '立即更新并重启';
+  document.getElementById('updateBody').innerHTML +=
+    `<div style="color:var(--err);margin-top:8px">更新失败：${escapeHtml(p.error || '')}</div>`;
+};
+
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }

@@ -8,6 +8,7 @@ use desensitize_tool_lib::reversible::{
     build_restore_engine, load_key_file, save_key_file, SensitiveMasker,
 };
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::fs;
 use std::path::PathBuf;
 
@@ -242,5 +243,166 @@ fn test_pdf_sample_non_embedded_cjk() {
     let res = processors::pdf::process(&sample, &dst, &eng).expect("should NOT skip china-s PDF");
     assert_eq!(res.status, "ok");
     assert!(res.hits >= 1, "expected hits on 赵敏/周芷若, got {}", res.hits);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_custom_patterns_actions_and_placeholder_template() {
+    use desensitize_tool_lib::rules::{
+        builtin_patterns, format_code, load_patterns_strict, render_template, Action, PatternRule,
+    };
+
+    let mut cfg = builtin_patterns();
+    assert!(!cfg.rules.is_empty(), "内置规则包应包含默认敏感规则");
+
+    // 自定义占位符模板：前缀-序号
+    cfg.placeholder.code_template = "{prefix}-{seq:04}".to_string();
+    cfg.placeholder.default_prefix = "敏感_".to_string();
+
+    // 自定义关键词规则：掩码保留前2后2
+    cfg.rules.push(PatternRule {
+        id: "order_no".into(),
+        label: "订单号".into(),
+        kind: "literal".into(),
+        pattern: "ORD-".into(),
+        prefix: "订单_".into(),
+        levels: vec![1],
+        priority: 200,
+        action: Action {
+            kind: "mask".into(),
+            keep_head: 1,
+            keep_tail: 1,
+            mask_char: "*".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    // 校验器：只认通过 Luhn 的 16 位卡号
+    cfg.rules.push(PatternRule {
+        id: "luhn_card".into(),
+        label: "Luhn 卡号".into(),
+        kind: "regex".into(),
+        pattern: r"(\d{16})".into(),
+        capture_group: Some(1),
+        prefix: "卡_".into(),
+        levels: vec![1],
+        validators: vec!["luhn".into()],
+        priority: 300,
+        action: Action {
+            kind: "code".into(),
+            reversible: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    cfg.ignore_words.push("人民币".into());
+
+    let sm = SensitiveMasker::from_patterns(&cfg, 1, None, vec![], vec![]);
+    let out = sm.apply_with_fallback::<fn(&str) -> String>(
+        "订单ORD-20260101 卡4111111111111111 卡1234567890123456 手机13812345678 人民币",
+        None,
+    );
+    assert!(out.contains("订单O**-"), "mask got: {}", out);
+    assert!(out.contains("卡卡_-0001"), "luhn/code got: {}", out);
+    assert!(out.contains("手机手机_-0001"), "phone got: {}", out);
+    assert!(!out.contains("4111111111111111"), "luhn leak: {}", out);
+    // 非 Luhn 数字不会被 luhn_card 规则命中（由内置银行账号规则兜底）
+    assert!(!out.contains("卡卡_-0002"), "non-luhn should not hit luhn rule: {}", out);
+
+    assert_eq!(format_code("{prefix}{seq:03}", "账号_", 7), "账号_007");
+    assert_eq!(render_template("{prefix}-{seq:04}", "卡", 7, None), "卡-0007");
+
+    // 规则包 JSON 读写
+    let dir = temp_dir("patterns_io");
+    let p = dir.join("patterns.json");
+    desensitize_tool_lib::rules::save_patterns(&p, &cfg).unwrap();
+    let loaded = load_patterns_strict(&p).unwrap();
+    assert_eq!(loaded.rules.len(), cfg.rules.len());
+    assert_eq!(loaded.placeholder.code_template, "{prefix}-{seq:04}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ignore_tokens_and_metadata_clean_and_csv_pptx() {
+    use desensitize_tool_lib::rules::builtin_patterns;
+
+    let dir = temp_dir("features");
+    // 忽略词：命中映射但被忽略时保持原样
+    let mut eng = Engine::new(
+        vec![Rule {
+            alias: "甲辰科技".into(),
+            code: "A-深".into(),
+        }],
+        None,
+        None,
+    );
+    eng.ignore_tokens.insert("甲辰科技".to_string());
+    assert_eq!(eng.apply("甲辰科技 与 甲辰科技"), "甲辰科技 与 甲辰科技");
+    eng.ignore_tokens.clear();
+    assert_eq!(eng.apply("甲辰科技"), "A-深");
+
+    // csv 按文本处理
+    let csv_src = dir.join("a.csv");
+    let csv_dst = dir.join("a_out.csv");
+    fs::write(&csv_src, "公司,金额\n甲辰科技,100\n").unwrap();
+    let res = processors::txt::process(&csv_src, &csv_dst, &eng).unwrap();
+    assert_eq!(res.status, "ok");
+    assert!(fs::read_to_string(&csv_dst).unwrap().contains("A-深"));
+
+    // docx 元数据清理：直接验证 sanitize_metadata_xml
+    let core = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">
+<dc:creator>张三</dc:creator><dc:title>秘密标题</dc:title><dc:subject>主题</dc:subject><cp:lastModifiedBy>李四</cp:lastModifiedBy></cp:coreProperties>";
+    let clean = processors::sanitize_metadata_xml(core.as_bytes());
+    let clean_s = String::from_utf8_lossy(&clean);
+    assert!(!clean_s.contains("张三"), "{}", clean_s);
+    assert!(!clean_s.contains("秘密标题"), "{}", clean_s);
+    assert!(clean_s.contains("coreProperties"));
+
+    // 占位符模板生效于内置规则
+    let mut cfg = builtin_patterns();
+    cfg.placeholder.code_template = "[{prefix}{seq}]".to_string();
+    let sm = SensitiveMasker::from_patterns(&cfg, 1, None, vec![], vec![]);
+    let masked = sm.apply_with_fallback::<fn(&str) -> String>("手机13812345678", None);
+    assert!(masked.contains("[手机_1]"), "got: {}", masked);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn test_pptx_processor_and_metadata() {
+    let dir = temp_dir("pptx");
+    let src = dir.join("a.pptx");
+    let dst = dir.join("out.pptx");
+    {
+        let f = fs::File::create(&src).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
+        z.start_file("ppt/slides/slide1.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>甲方：甲辰科技（深圳）有限公司</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#.as_bytes()).unwrap();
+        z.start_file("docProps/core.xml", opts).unwrap();
+        z.write_all("<?xml version=\"1.0\" encoding=\"UTF-8\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator>张三</dc:creator></cp:coreProperties>".as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+    let mut eng = Engine::new(
+        vec![Rule { alias: "甲辰科技（深圳）有限公司".into(), code: "A-深".into() }],
+        None,
+        None,
+    );
+    eng.strip_metadata = true;
+    let res = processors::pptx::process(&src, &dst, &eng).unwrap();
+    assert_eq!(res.status, "ok");
+    assert!(res.hits >= 1);
+    let txt = processors::extract_text(&dst).unwrap();
+    assert!(txt.contains("A-深"), "got: {}", txt);
+    assert!(!txt.contains("甲辰科技"), "leaked: {}", txt);
+    let f = fs::File::open(&dst).unwrap();
+    let mut z = zip::ZipArchive::new(f).unwrap();
+    let mut core = String::new();
+    z.by_name("docProps/core.xml").unwrap().read_to_string(&mut core).unwrap();
+    assert!(!core.contains("张三"), "metadata leaked: {}", core);
     let _ = fs::remove_dir_all(&dir);
 }

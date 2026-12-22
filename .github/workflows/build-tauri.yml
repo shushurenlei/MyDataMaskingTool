@@ -1,29 +1,69 @@
-name: 构建 Rust+Tauri 绿色版（Windows & macOS）
+name: 构建发布 Rust+Tauri（Windows & macOS）
 
 on:
   push:
     branches: ['main', 'rust-tauri-poc']
-    tags: ['v3*']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
             platform: windows
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
           - os: macos-latest
             platform: macos
-
+            target: universal-apple-darwin
+            bundles: app,dmg
     runs-on: ${{ matrix.os }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 生成更新说明
+        id: notes
+        shell: bash
+        run: |
+          CURRENT_TAG="${GITHUB_REF_NAME}"
+          TAG_TYPE="$(git cat-file -t "refs/tags/${CURRENT_TAG}" 2>/dev/null || true)"
+          TAG_MSG=""
+          if [ "${TAG_TYPE}" = "tag" ]; then
+            TAG_MSG="$(git tag -l --format='%(contents)' "${CURRENT_TAG}" | sed '/^[[:space:]]*$/d' || true)"
+          fi
+          if [ -n "${TAG_MSG}" ]; then
+            NOTES="${TAG_MSG}"
+          else
+            PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -n 1 || true)"
+            if [ -n "${PREV_TAG}" ]; then
+              NOTES="$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' | grep -v '^- chore(release):' || true)"
+            else
+              NOTES="$(git log -n 10 --no-merges --pretty=format:'- %s' || true)"
+            fi
+          fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="- 常规维护与稳定性优化"
+          fi
+          {
+            echo "body<<EOF"
+            echo "${NOTES}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Windows 启用长路径
         if: matrix.platform == 'windows'
@@ -34,52 +74,75 @@ jobs:
 
       - name: 安装 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
 
       - name: Rust 缓存
         uses: swatinem/rust-cache@v2
         with:
           workspaces: tauri-app/src-tauri
 
-      - name: 运行 Rust 单元测试（Release 模式，避免 Windows Debug CRT 冲突并复用编译缓存）
+      - name: 运行 Rust 单元测试
         working-directory: tauri-app/src-tauri
         run: cargo test --release -- --nocapture
 
-      - name: 编译 Release 单文件可执行程序
-        working-directory: tauri-app/src-tauri
-        run: cargo build --release
+      - name: 安装 Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: 构建并发布（Tauri bundle + 自动更新清单）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: tauri-app
+          tauriScript: cargo tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: "脱敏工具 ${{ github.ref_name }}"
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: 构建（非发布，不生成签名更新包）
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        working-directory: tauri-app
+        run: cargo tauri build --target ${{ matrix.target }} --no-bundle
 
       - name: 组装 Windows 绿色版目录
         if: matrix.platform == 'windows'
         shell: pwsh
-        env:
-          RULES_JSON: ${{ secrets.RULES_JSON }}
         run: |
           $app = 'out_pkg\脱敏工具'
           New-Item -ItemType Directory -Force -Path "$app\config" | Out-Null
           New-Item -ItemType Directory -Force -Path "$app\logs"   | Out-Null
-          Copy-Item 'tauri-app\src-tauri\target\release\desensitize-tool.exe' "$app\脱敏工具.exe" -Force
+          $bin = "tauri-app\src-tauri\target\${{ matrix.target }}\release\desensitize-tool.exe"
+          if (-not (Test-Path $bin)) { $bin = "tauri-app\src-tauri\target\release\desensitize-tool.exe" }
+          Copy-Item $bin "$app\脱敏工具.exe" -Force
           Copy-Item 'scripts\诊断启动.bat'       "$app\诊断启动.bat" -Force
           Copy-Item 'config\rules.example.json' "$app\config\" -Force
+          Copy-Item 'config\patterns.json'      "$app\config\" -Force
           Copy-Item 'config\说明.txt'            "$app\config\" -Force
-          if ($env:RULES_JSON) {
-            [System.IO.File]::WriteAllText(
-              "$PWD\$app\config\rules.json", $env:RULES_JSON,
-              (New-Object System.Text.UTF8Encoding $false))
-            Write-Host "已从 Secret 注入映射表"
-          }
           New-Item -ItemType File -Force -Path "$app\logs\.keep" | Out-Null
           Get-ChildItem -Recurse $app | Select-Object FullName, Length
 
-      - name: 组装 macOS .app 应用包
+      - name: 组装 macOS 绿色版目录
         if: matrix.platform == 'macos'
         shell: bash
         run: |
           APP="out_pkg/脱敏工具.app"
           mkdir -p "$APP/Contents/MacOS/config" "$APP/Contents/MacOS/logs" "$APP/Contents/Resources"
-          cp tauri-app/src-tauri/target/release/desensitize-tool "$APP/Contents/MacOS/desensitize-tool"
+          BIN="tauri-app/src-tauri/target/${{ matrix.target }}/release/desensitize-tool"
+          [ -f "$BIN" ] || BIN="tauri-app/src-tauri/target/release/desensitize-tool"
+          cp "$BIN" "$APP/Contents/MacOS/desensitize-tool"
           cp tauri-app/src-tauri/icons/icon.icns "$APP/Contents/Resources/icon.icns"
-          cp config/rules.example.json config/说明.txt "$APP/Contents/MacOS/config/"
-          cat > "$APP/Contents/Info.plist" << 'EOF'
+          cp config/rules.example.json config/patterns.json config/说明.txt "$APP/Contents/MacOS/config/"
+          VER="${GITHUB_REF_NAME#v}"
+          cat > "$APP/Contents/Info.plist" << EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -87,8 +150,8 @@ jobs:
             <key>CFBundleName</key><string>脱敏工具</string>
             <key>CFBundleDisplayName</key><string>脱敏工具</string>
             <key>CFBundleIdentifier</key><string>com.audit.desensitize-tool</string>
-            <key>CFBundleVersion</key><string>3.0.1</string>
-            <key>CFBundleShortVersionString</key><string>3.0.1</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
             <key>CFBundleExecutable</key><string>desensitize-tool</string>
             <key>CFBundleIconFile</key><string>icon.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
@@ -106,27 +169,27 @@ jobs:
           path: out_pkg/
           if-no-files-found: error
 
-  release:
+  release-green:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: 下载双平台构建产物
+      - name: 下载双平台绿色版产物
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
-      - name: 打包为 Release 压缩包
+      - name: 打包为绿色版压缩包
         shell: bash
         run: |
           mkdir -p release_assets
           TAG="${GITHUB_REF_NAME}"
-          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows.zip" .)
-          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos.zip" .)
+          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows-green.zip" .)
+          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos-green.zip" .)
           ls -lh release_assets/
 
-      - name: 自动发布到 GitHub Releases
+      - name: 上传绿色版到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: release_assets/*.zip
-          generate_release_notes: true
+          generate_release_notes: false

@@ -1,5 +1,5 @@
 use crate::engine::Engine;
-use crate::processors::{ProcError, ProcessResult};
+use crate::processors::{is_metadata_part, sanitize_metadata_xml, ProcError, ProcessResult};
 use quick_xml::events::{BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use std::fs::File;
@@ -11,6 +11,9 @@ use zip::{ZipArchive, ZipWriter};
 fn is_target_xml(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower == "word/document.xml"
+        || lower == "word/footnotes.xml"
+        || lower == "word/endnotes.xml"
+        || lower == "word/comments.xml"
         || (lower.starts_with("word/header") && lower.ends_with(".xml"))
         || (lower.starts_with("word/footer") && lower.ends_with(".xml"))
 }
@@ -177,6 +180,11 @@ pub fn process(src: &Path, dst: &Path, engine: &Engine) -> Result<ProcessResult,
             total_hits += hits;
             zip_out
                 .write_all(&new_xml)
+                .map_err(|e| ProcError::Fail(e.to_string()))?;
+        } else if engine.strip_metadata && is_metadata_part(&name) {
+            let clean = sanitize_metadata_xml(&data);
+            zip_out
+                .write_all(&clean)
                 .map_err(|e| ProcError::Fail(e.to_string()))?;
         } else {
             zip_out

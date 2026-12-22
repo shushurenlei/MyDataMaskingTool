@@ -6,6 +6,7 @@ pub mod mapping;
 pub mod ner;
 pub mod processors;
 pub mod reversible;
+pub mod rules;
 
 use chrono::Local;
 use engine::Engine;
@@ -14,6 +15,7 @@ use mapping::{load_config, rules_for_level, save_config as save_cfg_file, Tables
 use ner::NameMasker;
 use processors::xlsx::inspect_xlsx_headers;
 use reversible::{build_restore_engine, load_key_file, save_key_file, SensitiveMasker};
+use rules::{load_patterns, load_patterns_strict, save_patterns as save_patterns_file, PatternConfig};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -22,6 +24,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), " (Rust)");
 
@@ -30,6 +33,12 @@ pub struct AppState {
     pub tables: Mutex<Tables>,
     pub pan_alias_code: Mutex<HashMap<String, String>>,
     pub last_logger: Mutex<Option<Logger>>,
+    pub patterns: Mutex<PatternConfig>,
+    pub patterns_path: Mutex<String>,
+    /// 启动时读取到的本机映射表路径（不依赖 ~/.desensitize 的跨会话记忆）。
+    pub initial_rules_path: Mutex<String>,
+    /// 已检查到但尚未安装的更新。
+    pub pending_update: Mutex<Option<Update>>,
 }
 
 fn exe_dir() -> PathBuf {
@@ -39,12 +48,54 @@ fn exe_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+fn dir_writable(dir: &Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".desensitize_write_probe.tmp");
+    match fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 程序数据根目录：
+/// - 绿色版/便携版（exe 同级存在 config 或可写）→ exe 同级目录；
+/// - 安装版（如 macOS .app 在 /Applications，bundle 只读）→ 用户数据目录。
+fn app_data_root() -> PathBuf {
+    let exe = exe_dir();
+    // 绿色版：exe 同级已有 config 目录（CI 组装的绿色版目录、便携 .app）
+    if exe.join("config").exists() {
+        return exe;
+    }
+    // macOS 安装版 .app：不往 .app 包内写数据（会破坏签名，且更新会整体替换）
+    let exe_str = exe.to_string_lossy();
+    if cfg!(target_os = "macos") && exe_str.contains(".app/Contents/MacOS") {
+        return dirs::data_dir()
+            .map(|d| d.join("desensitize-tool"))
+            .unwrap_or(exe);
+    }
+    if dir_writable(&exe) {
+        return exe;
+    }
+    dirs::data_dir()
+        .map(|d| d.join("desensitize-tool"))
+        .unwrap_or(exe)
+}
+
 fn config_dir() -> PathBuf {
-    exe_dir().join("config")
+    app_data_root().join("config")
 }
 
 fn logs_dir() -> PathBuf {
-    exe_dir().join("logs")
+    app_data_root().join("logs")
+}
+
+fn default_patterns_path() -> PathBuf {
+    config_dir().join("patterns.json")
 }
 
 fn last_config_file() -> Option<PathBuf> {
@@ -105,7 +156,11 @@ fn report_ready(detail: String) -> bool {
 }
 
 #[tauri::command]
-fn get_default_rules_path() -> String {
+fn get_default_rules_path(state: State<'_, AppState>) -> String {
+    let initial = state.initial_rules_path.lock().unwrap().clone();
+    if !initial.is_empty() {
+        return initial;
+    }
     if let Some(last) = load_last_rules_path() {
         if Path::new(&last).exists() {
             return last;
@@ -118,9 +173,18 @@ fn get_default_rules_path() -> String {
 fn load_rules(path: String, state: State<'_, AppState>) -> serde_json::Value {
     let p = PathBuf::from(&path);
     if path.is_empty() || !p.exists() {
+        // 不再内置公司映射表：未导入时返回空表，用户可自行录入或导入映射文件
+        let empty = Tables::default();
+        let counts = serde_json::json!({ "rows": 0, "banks": 0, "others": 0 });
+        let tables_val = serde_json::to_value(&empty).unwrap_or_default();
+        *state.tables.lock().unwrap() = empty;
+        *state.pan_alias_code.lock().unwrap() = HashMap::new();
         return serde_json::json!({
-            "error": format!("映射配置文件不存在: {}", path),
-            "hint": format!("未找到映射配置。可点「更换文件」加载 rules.json，或展开编辑后保存。")
+            "tables": tables_val,
+            "counts": counts,
+            "loaded_from": "",
+            "missing": true,
+            "save_path": path,
         });
     }
     match load_config(&p) {
@@ -141,6 +205,57 @@ fn load_rules(path: String, state: State<'_, AppState>) -> serde_json::Value {
                 "from_builtin": false,
                 "save_path": path,
             })
+        }
+        Err(e) => serde_json::json!({ "error": e }),
+    }
+}
+
+#[tauri::command]
+fn get_patterns(state: State<'_, AppState>) -> serde_json::Value {
+    let path = default_patterns_path();
+    let path_str = state.patterns_path.lock().unwrap().clone();
+    let current = if path_str.is_empty() || path_str == path.to_string_lossy() {
+        load_patterns(Some(&path))
+    } else {
+        load_patterns(Some(Path::new(&path_str)))
+    };
+    *state.patterns.lock().unwrap() = current.clone();
+    serde_json::json!({
+        "config": current,
+        "path": if path.exists() { path.to_string_lossy().into_owned() } else { path.to_string_lossy().into_owned() },
+        "builtin": !path.exists(),
+    })
+}
+
+#[tauri::command]
+fn save_patterns(path: String, config_json: String, state: State<'_, AppState>) -> serde_json::Value {
+    let cfg: PatternConfig = match serde_json::from_str(&config_json) {
+        Ok(c) => c,
+        Err(e) => return serde_json::json!({ "error": format!("规则包格式错误: {}", e) }),
+    };
+    let target = if path.trim().is_empty() {
+        default_patterns_path()
+    } else {
+        PathBuf::from(&path)
+    };
+    match save_patterns_file(&target, &cfg) {
+        Ok(()) => {
+            *state.patterns.lock().unwrap() = cfg;
+            *state.patterns_path.lock().unwrap() = target.to_string_lossy().into_owned();
+            serde_json::json!({ "ok": true, "path": target.to_string_lossy() })
+        }
+        Err(e) => serde_json::json!({ "error": e }),
+    }
+}
+
+#[tauri::command]
+fn load_patterns_file(path: String, state: State<'_, AppState>) -> serde_json::Value {
+    let p = PathBuf::from(&path);
+    match load_patterns_strict(&p) {
+        Ok(cfg) => {
+            *state.patterns.lock().unwrap() = cfg.clone();
+            *state.patterns_path.lock().unwrap() = path.clone();
+            serde_json::json!({ "config": cfg, "path": path })
         }
         Err(e) => serde_json::json!({ "error": e }),
     }
@@ -183,7 +298,7 @@ async fn pick_open_doc(app: AppHandle) -> String {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .add_filter("Documents", &["docx", "xlsx", "pdf", "txt"])
+            .add_filter("Documents", &["docx", "xlsx", "pptx", "pdf", "txt", "csv", "md"])
             .blocking_pick_file()
             .and_then(|fp| fp.into_path().ok())
             .map(|p| p.to_string_lossy().into_owned())
@@ -219,7 +334,7 @@ fn inspect_xlsx_columns(path: String) -> serde_json::Value {
     }
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, Clone)]
 struct DesensitizeOptions {
     #[serde(default = "default_level")]
     level: u8,
@@ -231,7 +346,165 @@ struct DesensitizeOptions {
     #[serde(default)]
     custom_fields: Vec<String>,
     #[serde(default)]
+    ignore_words: Vec<String>,
+    #[serde(default)]
+    ignore_tokens: Vec<String>,
+    #[serde(default)]
     column_rules: HashMap<String, String>,
+    #[serde(default)]
+    strip_metadata: bool,
+    #[serde(default)]
+    verify_residue: bool,
+    #[serde(default)]
+    reject_on_residue: bool,
+}
+
+/// 按当前映射表、规则包与界面选项构建替换引擎。
+fn build_engine(
+    tables: &Tables,
+    pan: &HashMap<String, String>,
+    patterns: &PatternConfig,
+    opts: &DesensitizeOptions,
+) -> Engine {
+    let level = opts.level;
+    let rules = rules_for_level(tables, pan, level);
+    let sensitive_masker = if level == 1 {
+        Some(SensitiveMasker::from_patterns(
+            patterns,
+            level,
+            opts.builtins.clone(),
+            opts.custom_fields.clone(),
+            opts.ignore_words.clone(),
+        ))
+    } else {
+        None
+    };
+    let name_masker = if (level == 1 || level == 2) && opts.enable_ner && patterns.ner.enabled {
+        let mut wl = opts.whitelist.clone();
+        wl.extend(opts.ignore_words.iter().cloned());
+        wl.extend(opts.ignore_tokens.iter().cloned());
+        Some(NameMasker::from_patterns(
+            &patterns.ner,
+            &patterns.placeholder,
+            wl,
+        ))
+    } else {
+        None
+    };
+    let mut engine = Engine::new(rules, sensitive_masker, name_masker);
+    if level == 1 {
+        engine.column_rules = opts.column_rules.clone();
+    }
+    engine.strip_metadata = opts.strip_metadata;
+    engine.ignore_tokens = opts.ignore_tokens.iter().cloned().collect();
+    engine
+}
+
+fn collect_files(src_path: &Path) -> Result<(Vec<PathBuf>, PathBuf), String> {
+    if !src_path.exists() {
+        return Err(format!("路径不存在: {}", src_path.display()));
+    }
+    if src_path.is_file() {
+        let parent = src_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        return Ok((vec![src_path.to_path_buf()], parent));
+    }
+    let mut list: Vec<PathBuf> = walkdir::WalkDir::new(src_path)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .collect();
+    list.sort();
+    Ok((list, src_path.to_path_buf()))
+}
+
+#[tauri::command]
+fn scan_input(
+    input_path: String,
+    options: Option<DesensitizeOptions>,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    let opts = options.unwrap_or_default();
+    let tables = state.tables.lock().unwrap().clone();
+    let pan = state.pan_alias_code.lock().unwrap().clone();
+    let patterns = state.patterns.lock().unwrap().clone();
+    let engine = build_engine(&tables, &pan, &patterns, &opts);
+    let (files, _base) = match collect_files(Path::new(&input_path)) {
+        Ok(v) => v,
+        Err(e) => return serde_json::json!({ "error": e }),
+    };
+    let mut entries: std::collections::BTreeMap<(String, String), (usize, usize)> =
+        std::collections::BTreeMap::new();
+    let mut scanned_files = 0usize;
+    let mut unreadable = Vec::new();
+    for f in files {
+        let fname = f.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+        if fname.starts_with("~$") {
+            continue;
+        }
+        match processors::extract_text(&f) {
+            Ok(text) => {
+                scanned_files += 1;
+                for (label, value) in engine.discover(&text) {
+                    let e = entries.entry((label, value)).or_insert((0, 0));
+                    e.0 += 1;
+                }
+            }
+            Err(e) => {
+                unreadable.push(serde_json::json!({
+                    "path": f.to_string_lossy(),
+                    "reason": e,
+                }));
+            }
+        }
+    }
+    let items: Vec<serde_json::Value> = entries
+        .into_iter()
+        .map(|((label, value), (count, _))| {
+            serde_json::json!({
+                "label": label,
+                "value": value,
+                "count": count,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "items": items,
+        "scanned_files": scanned_files,
+        "unreadable": unreadable,
+    })
+}
+
+#[tauri::command]
+fn test_patterns(
+    text: String,
+    options: Option<DesensitizeOptions>,
+    config_json: Option<String>,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    let opts = options.unwrap_or_default();
+    let tables = state.tables.lock().unwrap().clone();
+    let pan = state.pan_alias_code.lock().unwrap().clone();
+    let patterns = match config_json {
+        Some(ref raw) if !raw.trim().is_empty() => match serde_json::from_str::<PatternConfig>(raw) {
+            Ok(cfg) => cfg,
+            Err(e) => return serde_json::json!({ "error": format!("规则包格式错误: {}", e) }),
+        },
+        _ => state.patterns.lock().unwrap().clone(),
+    };
+    let engine = build_engine(&tables, &pan, &patterns, &opts);
+    let hits: Vec<serde_json::Value> = engine
+        .discover(&text)
+        .into_iter()
+        .map(|(label, value)| serde_json::json!({ "label": label, "value": value }))
+        .collect();
+    serde_json::json!({
+        "hits": hits,
+        "output": engine.apply(&text),
+    })
 }
 
 fn default_level() -> u8 {
@@ -259,25 +532,12 @@ fn start_desensitize(
     let opts = options.unwrap_or_default();
     let tables = state.tables.lock().unwrap().clone();
     let pan = state.pan_alias_code.lock().unwrap().clone();
+    let patterns = state.patterns.lock().unwrap().clone();
+    let engine = build_engine(&tables, &pan, &patterns, &opts);
 
     let level = opts.level;
-    let rules = rules_for_level(&tables, &pan, level);
-    let sensitive_masker = if level == 1 {
-        Some(SensitiveMasker::new(opts.builtins, opts.custom_fields))
-    } else {
-        None
-    };
-    let name_masker = if (level == 1 || level == 2) && opts.enable_ner {
-        Some(NameMasker::new(opts.whitelist))
-    } else {
-        None
-    };
-
-    let mut engine = Engine::new(rules, sensitive_masker, name_masker);
-    if level == 1 {
-        engine.column_rules = opts.column_rules;
-    }
-
+    let verify_residue = opts.verify_residue;
+    let reject_on_residue = opts.reject_on_residue;
     let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
     let app_clone = app.clone();
 
@@ -316,6 +576,21 @@ fn start_desensitize(
                     }
                 }
             }
+            if verify_residue {
+                let residues = check_residue(Path::new(&output_dir), &engine);
+                let count = residues.len();
+                obj.insert("residue_count".to_string(), serde_json::json!(count));
+                obj.insert("residues".to_string(), serde_json::json!(residues));
+                if reject_on_residue && count > 0 {
+                    obj.insert(
+                        "error".to_string(),
+                        serde_json::Value::String(format!(
+                            "残留复查发现 {} 个文件仍含敏感内容，已按设置拒绝输出",
+                            count
+                        )),
+                    );
+                }
+            }
             if let Err(ref e) = res {
                 obj.insert("error".to_string(), serde_json::Value::String(e.clone()));
             }
@@ -325,11 +600,44 @@ fn start_desensitize(
             *st.last_logger.lock().unwrap() = Some(logger);
         }
 
-        let ev = if res.is_err() { "mask-fail" } else { "mask-done" };
+        let ev = if res.is_err() || (reject_on_residue && verify_residue) {
+            "mask-fail"
+        } else {
+            "mask-done"
+        };
         let _ = app_clone.emit(ev, summary);
     });
 
     serde_json::json!({ "started": true })
+}
+
+/// 输出目录残留复查：用同一组规则反查输出目录里的所有文件。
+fn check_residue(output_dir: &Path, engine: &Engine) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for e in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+    {
+        let p = e.path();
+        if p.file_name()
+            .and_then(|s| s.to_str())
+            .map(|s| s.starts_with("还原钥匙_"))
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        if let Ok(text) = processors::extract_text(p) {
+            let hits = engine.hit_count(&text);
+            if hits > 0 {
+                out.push(serde_json::json!({
+                    "path": p.to_string_lossy(),
+                    "hits": hits,
+                }));
+            }
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -402,6 +710,75 @@ fn start_restore(
         let _ = app_clone.emit(ev, summary);
     });
 
+    serde_json::json!({ "started": true })
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> serde_json::Value {
+    let updater = match app.updater() {
+        Ok(u) => u,
+        Err(e) => return serde_json::json!({ "error": format!("初始化更新器失败: {}", e) }),
+    };
+    match updater.check().await {
+        Ok(Some(update)) => {
+            let info = serde_json::json!({
+                "available": true,
+                "current_version": update.current_version,
+                "version": update.version,
+                "notes": update.body.clone().unwrap_or_default(),
+                "date": update.date.map(|d| d.to_string()),
+            });
+            let state = app.state::<AppState>();
+            *state.pending_update.lock().unwrap() = Some(update);
+            info
+        }
+        Ok(None) => serde_json::json!({
+            "available": false,
+            "current_version": VERSION,
+        }),
+        Err(e) => serde_json::json!({ "error": format!("检查更新失败: {}", e) }),
+    }
+}
+
+#[tauri::command]
+fn install_update(app: AppHandle, state: State<'_, AppState>) -> serde_json::Value {
+    let update = state.pending_update.lock().unwrap().take();
+    let Some(update) = update else {
+        return serde_json::json!({ "error": "请先检查更新" });
+    };
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut downloaded: usize = 0usize;
+        let res = update
+            .download_and_install(
+                |chunk, total| {
+                    downloaded += chunk;
+                    let _ = app_clone.emit(
+                        "update-progress",
+                        serde_json::json!({
+                            "downloaded": downloaded,
+                            "total": total,
+                        }),
+                    );
+                },
+                || {},
+            )
+            .await;
+        match res {
+            Ok(()) => {
+                let _ = app_clone.emit("update-done", serde_json::json!({ "restarting": true }));
+                // Windows 下安装器会自行退出并重启应用；macOS 需要主动重启
+                #[cfg(target_os = "macos")]
+                app_clone.restart();
+            }
+            Err(e) => {
+                let _ = app_clone.emit(
+                    "update-error",
+                    serde_json::json!({ "error": e.to_string() }),
+                );
+            }
+        }
+    });
     serde_json::json!({ "started": true })
 }
 
@@ -530,9 +907,28 @@ pub fn run() {
 
     let res = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .setup(|app| {
             diag::step("进入 Tauri setup 回调", true, "");
+            {
+                let st = app.state::<AppState>();
+                let cfg = load_patterns(Some(&default_patterns_path()));
+                *st.patterns.lock().unwrap() = cfg;
+                // 启动时确定本机映射表路径：程序同级 config/rules.json 优先
+                let mut rules_path = config_dir().join("rules.json");
+                if !rules_path.exists() {
+                    if let Some(last) = load_last_rules_path() {
+                        let p = PathBuf::from(last);
+                        if p.exists() {
+                            rules_path = p;
+                        }
+                    }
+                }
+                *st.initial_rules_path.lock().unwrap() =
+                    rules_path.to_string_lossy().into_owned();
+            }
             create_main_window(app)?;
             let win_names: Vec<String> = app.webview_windows().keys().cloned().collect();
             diag::step(
@@ -557,6 +953,13 @@ pub fn run() {
             start_restore,
             open_dir,
             open_logs_dir,
+            get_patterns,
+            save_patterns,
+            load_patterns_file,
+            scan_input,
+            test_patterns,
+            check_update,
+            install_update,
         ])
         .run(tauri::generate_context!());
 

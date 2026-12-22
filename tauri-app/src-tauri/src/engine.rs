@@ -12,6 +12,10 @@ pub struct Engine {
     pub sensitive_masker: Option<SensitiveMasker>,
     pub name_masker: Option<NameMasker>,
     pub column_rules: HashMap<String, String>,
+    /// 是否清理 docx/xlsx/pptx 元数据（作者、公司、标题等）。
+    pub strip_metadata: bool,
+    /// 忽略词：命中占位符规则时不替换（用于审阅阶段取消误报）。
+    pub ignore_tokens: std::collections::HashSet<String>,
 }
 
 impl Engine {
@@ -67,6 +71,8 @@ impl Engine {
             sensitive_masker,
             name_masker,
             column_rules: HashMap::new(),
+            strip_metadata: false,
+            ignore_tokens: std::collections::HashSet::new(),
         }
     }
 
@@ -112,7 +118,9 @@ impl Engine {
                 out.push_str(&self.apply_gaps(&text[last..m.start()]));
             }
             let lower = m.as_str().to_lowercase();
-            if let Some(code) = self.code_map.get(&lower) {
+            if self.ignore_tokens.contains(m.as_str()) {
+                out.push_str(m.as_str());
+            } else if let Some(code) = self.code_map.get(&lower) {
                 out.push_str(code);
             } else {
                 out.push_str(m.as_str());
@@ -123,6 +131,27 @@ impl Engine {
             out.push_str(&self.apply_gaps(&text[last..]));
         }
         out
+    }
+
+    /// 审阅用：返回本引擎在该文本上命中的条目 [(类型, 原值)]，不替换、不写入状态。
+    pub fn discover(&self, text: &str) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = Vec::new();
+        if let Some(ref re) = self.re {
+            for m in re.find_iter(text) {
+                if !self.ignore_tokens.contains(m.as_str()) {
+                    found.push(("映射规则".to_string(), m.as_str().to_string()));
+                }
+            }
+        }
+        if let Some(ref sm) = self.sensitive_masker {
+            found.extend(sm.discover(text));
+        }
+        if let Some(ref nm) = self.name_masker {
+            for n in nm.discover(text) {
+                found.push(("人名".to_string(), n));
+            }
+        }
+        found
     }
 
     pub fn hit_count(&self, text: &str) -> usize {

@@ -1,5 +1,5 @@
 use crate::engine::Engine;
-use crate::processors::{ProcError, ProcessResult};
+use crate::processors::{is_metadata_part, sanitize_metadata_xml, ProcError, ProcessResult};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use std::collections::HashMap;
@@ -572,6 +572,11 @@ pub fn process(src: &Path, dst: &Path, engine: &Engine) -> Result<ProcessResult,
             zip_out
                 .write_all(&new_xml)
                 .map_err(|e| ProcError::Fail(e.to_string()))?;
+        } else if engine.strip_metadata && is_metadata_part(&name) {
+            let clean = sanitize_metadata_xml(&data);
+            zip_out
+                .write_all(&clean)
+                .map_err(|e| ProcError::Fail(e.to_string()))?;
         } else {
             zip_out
                 .write_all(&data)
@@ -588,4 +593,62 @@ pub fn process(src: &Path, dst: &Path, engine: &Engine) -> Result<ProcessResult,
         hits: total_hits,
         reason: String::new(),
     })
+}
+
+
+/// 提取 xlsx 文本（sharedStrings + 所有工作表字符串），供审阅与残留检查用。
+pub fn extract_text(src: &Path) -> Result<String, String> {
+    let f = File::open(src).map_err(|e| format!("无法打开 xlsx: {}", e))?;
+    let mut archive = ZipArchive::new(f).map_err(|e| format!("无法解析 xlsx: {}", e))?;
+    let mut entries: HashMap<String, Vec<u8>> = HashMap::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = norm_zip_name(entry.name()).to_lowercase();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        entries.insert(name, data);
+    }
+    let mut out = String::new();
+    if let Some(xml) = entries.get("xl/sharedstrings.xml") {
+        if let Ok(list) = parse_shared_strings(xml) {
+            for s in list {
+                out.push_str(&s);
+                out.push('\n');
+            }
+        }
+    }
+    let mut sheet_names: Vec<&String> = entries
+        .keys()
+        .filter(|k| k.starts_with("xl/worksheets/sheet") && k.ends_with(".xml"))
+        .collect();
+    sheet_names.sort();
+    for name in sheet_names {
+        let xml = &entries[name];
+        let mut reader = Reader::from_reader(xml.as_slice());
+        reader.config_mut().trim_text(false);
+        let mut in_t = false;
+        let mut buf = Vec::new();
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Eof) => break,
+                Ok(Event::Start(e)) if e.name().as_ref() == b"t" => in_t = true,
+                Ok(Event::End(e)) if e.name().as_ref() == b"t" => {
+                    in_t = false;
+                    out.push('\n');
+                }
+                Ok(Event::Text(t)) if in_t => {
+                    if let Ok(u) = t.unescape() {
+                        out.push_str(&u);
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+            buf.clear();
+        }
+    }
+    Ok(out)
 }

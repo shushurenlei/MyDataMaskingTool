@@ -1,8 +1,0 @@
-# 离线批量脱敏工具依赖（纯本地运行，无联网依赖）
-python-docx>=0.8.11
-openpyxl>=3.0.0
-PyMuPDF>=1.18.0
-pywebview>=5.0
-jieba>=0.42.1
-# 打包用（仅 Windows 打包时需要）
-pyinstaller>=5.0

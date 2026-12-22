@@ -1,78 +1,82 @@
-# 离线批量脱敏工具
+# 离线批量脱敏工具（Rust + Tauri v2）
 
-纯本地离线、不可逆的批量文档脱敏工具：把文档内公司名称（全称/简称/惯用称呼）统一替换为固定代号，供内审导入 AI 辅助分析时防泄密。全程无联网、无还原。
+纯本地离线的批量文档脱敏桌面工具：把文档里的公司名称、银行账号、地址电话、人名、证件号、手机号等敏感内容替换为代号或掩码，全程不联网、不上传，支持 Windows 与 macOS。
+
+> 本仓库只包含程序代码与通用规则包，**不再内置任何公司映射表**。映射表由用户通过界面导入或录入，保存在用户本机（默认 `config/rules.json`）。
 
 ## 功能
 
-- 支持 `.docx` / `.xlsx` / `.pdf`(可编辑文本) / `.txt`
-- 单文件或整文件夹递归批量处理，保留原目录结构，不覆盖原文件，格式不变
-- 全文智能匹配：长串优先、大小写不敏感、不二次误命中
-- 加密/损坏/扫描件 PDF 自动跳过并记日志，不中断
-- 日志记录处理时间/路径/状态/命中数/原因，可导出 CSV
+- 支持 `.docx` / `.xlsx` / `.pptx` / `.pdf`（可编辑文本）/ `.txt` / `.csv` / `.md`
+- 单文件或整文件夹递归批量处理，保留目录结构、不覆盖原文件、格式不变
+- 映射表驱动的全文替换：长串优先、大小写不敏感、单遍不回扫、泛称消歧
+- 三档保密等级：
+  - 一级：可逆 + 还原钥匙（内置敏感字段规则 + 自定义关键词 + Excel 按列策略）
+  - 二级：公司/银行/其他映射 + 离线中文人名识别
+  - 三级：仅替换公司主体名称
+- 通用规则包（`config/patterns.json`）用户可自定义：
+  - 占位符模板（代号格式、默认前缀、人名前缀、尾号后缀、尾号长度）
+  - 识别规则（关键词/正则、优先级、捕获组、整词匹配、校验器 `cn_id`/`luhn`/`digits`、上下文词、忽略词）
+  - 替换动作（可逆/不可逆代号、掩码保留前后缀、固定占位符、删除）
+  - 人名识别配置（启用开关、非人名词、单姓、复姓）
+- 处理前审阅：扫描命中项，取消勾选即可保留原文不脱敏
+- 处理完成后残留复查，可选“有残留时拒绝输出”
+- 可清理 docx/xlsx/pptx 元数据（作者、公司、标题等）
+- 一键还原：粘贴文本还原 + 批量文件还原
+- 日志记录（时间/路径/状态/命中数/原因），自动保存 CSV
+- 启动诊断日志与崩溃弹窗（Windows 无控制台场景可排查）
 
 ## 目录结构
 
 ```
 脱敏工具/
-├─ main.py                  # 入口（GUI）
-├─ requirements.txt
-├─ build_exe.bat            # Windows 打包脚本
-├─ config/rules.json        # 别名→代号映射规则（54条，长串优先）
-├─ scripts/
-│  ├─ parse_mapping.py      # 从原 docx 解析生成 rules.json + 冲突报告
-│  ├─ make_samples.py       # 生成验证样本
-│  └─ verify_run.py         # 端到端验证（脱敏+残留检查）
-├─ src/desensitize/
-│  ├─ engine.py             # 替换引擎（核心）
-│  ├─ mapping.py            # 规则加载
-│  ├─ batch.py              # 批量处理
-│  ├─ logger.py             # 日志
-│  ├─ webapp.py             # pywebview 后端
-│  ├─ web/index.html        # 前端界面
-│  └─ processors/           # docx/xlsx/pdf/txt 处理器
-├─ samples/                 # 验证样本
-└─ tests/test_engine.py     # 引擎单测
+├─ config/
+│  ├─ patterns.json          # 通用规则包（内置默认值，用户可改）
+│  ├─ rules.example.json     # 映射表格式示例（虚构占位数据）
+│  └─ 说明.txt
+├─ scripts/诊断启动.bat      # Windows 环境诊断脚本
+├─ tauri-app/
+│  ├─ web/index.html         # 前端界面（无 CDN，全程离线）
+│  └─ src-tauri/
+│     ├─ src/                # Rust 后端（engine/rules/mapping/processors/...）
+│     ├─ tests/core_tests.rs # 核心单测
+│     ├─ tauri.conf.json
+│     └─ Cargo.toml
+└─ .github/workflows/build-tauri.yml  # Windows & macOS 构建/发版
 ```
 
-## macOS 开发验证
+## 本地开发
+
+需要 Rust 工具链（stable）。在 `tauri-app/src-tauri` 下：
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-
-# 1) 引擎单测
-python3 -m unittest tests.test_engine
-
-# 2) 生成样本并端到端验证
-.venv/bin/python scripts/make_samples.py
-.venv/bin/python scripts/verify_run.py
-
-# 3) 启动 GUI
-.venv/bin/python main.py
+cargo test --release     # 运行核心单测
+cargo build --release    # 编译可执行文件
 ```
 
-## Windows 打包交付
+### 发版与自动更新
 
-PyInstaller 不能在 macOS 交叉打包 Windows EXE，需在 Windows 机器执行：
+1. 在仓库 Secrets 配置 `TAURI_SIGNING_PRIVATE_KEY` 与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（`npx @tauri-apps/cli@2 signer generate` 生成密钥对，公钥已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`）。
+2. 执行 `scripts/release.sh 3.1.0 "更新说明"`：同步版本号、提交、打 tag 并推送。
+3. GitHub Actions 自动完成：
+   - 运行 `cargo test --release`
+   - 用 `cargo tauri build` 构建 Windows NSIS 安装包与 macOS 通用 `.app/.dmg`，并生成签名更新包与 `latest.json`
+   - 通过 `tauri-action` 创建 GitHub Release，上传安装包、签名与 `latest.json`
+   - 同时上传 Windows/macOS 绿色版 zip 作为手动下载附件
 
-```bat
-cd 脱敏工具
-pip install -r requirements.txt
-build_exe.bat
-```
-
-产物在 `dist\脱敏工具\`，压缩即绿色版分发。
+应用内“检查更新”会读取 `https://github.com/shushurenlei/MyDataMaskingTool/releases/latest/download/latest.json`，校验签名后下载安装并重启。工具主流程仍然离线，只有用户主动点击检查更新时才会访问网络。
 
 ## 映射配置
 
-- 规则文件 `config/rules.json`，由 `scripts/parse_mapping.py` 从原始映射表 docx 生成。
-- 共用前缀泛称（一个简称横跨多行、对应多个代号，光看别名无法唯一确定归属）的
-  代表代号写在配置文件 `config/rules.json` 的 `pan_alias_code` 字段里，改完重新加载配置即生效。
-- GUI 内也可手动选择其它 JSON 规则文件加载。
+- 映射表文件默认路径：程序同级 `config/rules.json`，首次启动为空表。
+- 可在界面「公司映射」区域展开编辑、新增行、导入已有 `rules.json`、保存配置。
+- 映射表格式与旧版 `version: 5` 兼容（`rows` / `banks` / `others` / `pan_alias_code`）。
+- 映射表属于敏感数据，**不要提交到代码仓库**；`.gitignore` 已忽略 `config/rules.json`。
+- 通用规则包 `config/patterns.json` 不含任何真实公司信息，可随版本分发，也可由用户覆盖。
 
-## 已知限制（非 bug）
+## 已知限制
 
-- 扫描件/图片型 PDF 无可编辑文本，自动跳过并记日志（需求已确认不计入 bug）。
-- PDF 脱敏用 redact 擦原名 + 原位插入代号，代号字号固定 9，版式可能小幅变化。
-- Word 段落级聚合替换，可能丢失 run 级局部格式（局部加粗），保证脱敏成功优先。
-- PDF 中超长公司名跨行换行时，长串可能无法整体匹配，会回退到短名替换（仍可脱敏，但代号归属可能取母体）。
+- 扫描件/图片型 PDF 无可编辑文本，自动跳过并记日志。
+- PDF 脱敏采用擦除后重排，版式可能小幅变化。
+- docx/pptx 段落级聚合替换，可能丢失 run 级局部格式（局部加粗等）。
+- PDF 超长公司名跨行换行时，长串可能回退到短名替换。
+- 自动识别是概率性的，处理完成后建议人工复核。

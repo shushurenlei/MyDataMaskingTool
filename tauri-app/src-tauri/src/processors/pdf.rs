@@ -231,3 +231,23 @@ pub fn process(src: &Path, dst: &Path, engine: &Engine) -> Result<ProcessResult,
         reason: String::new(),
     })
 }
+
+
+/// 提取 PDF 全部页文本，供审阅与残留检查用。
+pub fn extract_text(src: &Path) -> Result<String, String> {
+    let gdoc = Document::open(src.to_string_lossy().as_ref())
+        .map_err(|e| format!("无法解析 pdf: {}", e))?;
+    let page_count = gdoc.page_count().map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    for pno in 0..page_count {
+        let page = gdoc.load_page(pno).map_err(|e| e.to_string())?;
+        let tp = page
+            .to_text_page(TextPageFlags::empty())
+            .map_err(|e| e.to_string())?;
+        if let Ok(t) = tp.to_text() {
+            out.push_str(&t);
+            out.push('\n');
+        }
+    }
+    Ok(out)
+}

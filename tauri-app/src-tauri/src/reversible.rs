@@ -1,36 +1,29 @@
+//! 一级保密：高敏字段识别、可逆代号映射与还原钥匙读写。
+//!
+//! 识别规则来自 `config/patterns.json`（通用规则包），支持：
+//! - 字面量 / 正则 / 上下文词 / 校验器 / 忽略词 / 优先级
+//! - 替换动作：可逆/不可逆代号、保留前后缀掩码、固定占位符、删除
+//! - 占位符模板 `{prefix}{seq:03}` 与尾号格式可配置
+
 use crate::engine::Engine;
 use crate::mapping::Rule;
+use crate::rules::{
+    format_code, format_masked_tail, validate_cn_id, validate_luhn, Action, PatternConfig,
+    PatternRule, PlaceholderConfig,
+};
 use chrono::Local;
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
-// 注意：Rust regex 不支持 lookbehind，改用边界匹配后取子组
-const BUILTINS: &[(&str, &str, &str)] = &[
-    (
-        "id_card",
-        "证件_",
-        r"(?:^|[^0-9])([1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[0-9Xx])(?:[^0-9]|$)",
-    ),
-    (
-        "bank_card",
-        "账号_",
-        r"(?:^|[^0-9])(\d{12,25})(?:[^0-9]|$)",
-    ),
-    (
-        "phone",
-        "手机_",
-        r"(?:^|[^0-9])(1[3-9]\d{9})(?:[^0-9]|$)",
-    ),
-    (
-        "email",
-        "邮箱_",
-        r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
-    ),
-];
+struct CompiledSpec {
+    rx: Regex,
+    group: usize,
+    rule: PatternRule,
+}
 
 struct SensitiveState {
     val_to_code: HashMap<(String, String), String>,
@@ -39,36 +32,169 @@ struct SensitiveState {
 }
 
 pub struct SensitiveMasker {
-    specs: Vec<(Regex, String, bool)>, // (regex, prefix, use_group_1)
+    specs: Vec<CompiledSpec>,
+    placeholder: PlaceholderConfig,
+    ignore_words: HashSet<String>,
     state: Mutex<SensitiveState>,
 }
 
-impl SensitiveMasker {
-    pub fn new(enabled_builtins: Option<Vec<String>>, custom_fields: Vec<String>) -> Self {
-        let enabled: HashSet<String> = match enabled_builtins {
-            Some(list) => list.into_iter().collect(),
-            None => BUILTINS.iter().map(|(k, _, _)| (*k).to_string()).collect(),
-        };
+fn compile_rule(rule: &PatternRule) -> Option<CompiledSpec> {
+    let pat = rule.pattern.trim();
+    if pat.is_empty() {
+        return None;
+    }
+    let (body, default_group) = if rule.kind.eq_ignore_ascii_case("literal") {
+        (regex::escape(pat), 0usize)
+    } else {
+        (pat.to_string(), 0usize)
+    };
+    let (final_pat, auto_group) = if rule.whole_word {
+        (
+            format!(
+                r"(?:^|[^0-9A-Za-z_\u{{4e00}}-\u{{9fff}}])({})(?:$|[^0-9A-Za-z_\u{{4e00}}-\u{{9fff}}])",
+                body
+            ),
+            1usize,
+        )
+    } else {
+        (body, default_group)
+    };
+    let rx = RegexBuilder::new(&final_pat)
+        .case_insensitive(!rule.case_sensitive)
+        .size_limit(64 * 1024 * 1024)
+        .build()
+        .ok()?;
+    let group = rule.capture_group.unwrap_or(auto_group);
+    Some(CompiledSpec {
+        rx,
+        group,
+        rule: rule.clone(),
+    })
+}
 
-        let mut specs = Vec::new();
-        for kw in custom_fields {
+fn context_window(text: &str, start: usize, end: usize, n: usize) -> String {
+    let mut out = String::new();
+    let before: Vec<char> = text[..start].chars().rev().take(n).collect();
+    for c in before.into_iter().rev() {
+        out.push(c);
+    }
+    out.push_str(&text[start..end]);
+    for c in text[end..].chars().take(n) {
+        out.push(c);
+    }
+    out
+}
+
+fn passes_validators(rule: &PatternRule, value: &str) -> bool {
+    if rule.validators.is_empty() {
+        return true;
+    }
+    for v in &rule.validators {
+        let ok = match v.as_str() {
+            "cn_id" => validate_cn_id(value),
+            "luhn" => validate_luhn(value),
+            "digits" => value.chars().all(|c| c.is_ascii_digit()),
+            _ => true,
+        };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+fn mask_value(value: &str, action: &Action) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let head = action.keep_head.min(chars.len());
+    let tail = action.keep_tail.min(chars.len().saturating_sub(head));
+    let middle = chars.len().saturating_sub(head + tail);
+    let mask_char = if action.mask_char.is_empty() {
+        "*"
+    } else {
+        action.mask_char.as_str()
+    };
+    let mut out = String::new();
+    for c in &chars[..head] {
+        out.push(*c);
+    }
+    for _ in 0..middle {
+        out.push_str(mask_char);
+    }
+    for c in &chars[chars.len() - tail..] {
+        out.push(*c);
+    }
+    out
+}
+
+impl SensitiveMasker {
+    /// 兼容旧接口：使用内置规则包，None 表示启用全部内置规则。
+    pub fn new(enabled_builtins: Option<Vec<String>>, custom_fields: Vec<String>) -> Self {
+        let cfg = crate::rules::builtin_patterns();
+        Self::from_patterns(&cfg, 1, enabled_builtins, custom_fields, Vec::new())
+    }
+
+    /// 按规则包、保密等级与界面选项构建掩码器。
+    pub fn from_patterns(
+        cfg: &PatternConfig,
+        level: u8,
+        enabled_builtins: Option<Vec<String>>,
+        custom_fields: Vec<String>,
+        extra_ignore: Vec<String>,
+    ) -> Self {
+        let builtin_ids: HashSet<&str> = ["id_card", "bank_card", "phone", "email"]
+            .into_iter()
+            .collect();
+        let enabled_set: Option<HashSet<String>> =
+            enabled_builtins.map(|v| v.into_iter().collect());
+
+        let mut rules: Vec<PatternRule> = Vec::new();
+        for r in &cfg.rules {
+            if !r.enabled {
+                continue;
+            }
+            if !r.levels.is_empty() && !r.levels.contains(&level) {
+                continue;
+            }
+            if let Some(ref set) = enabled_set {
+                if builtin_ids.contains(r.id.as_str()) && !set.contains(&r.id) {
+                    continue;
+                }
+            }
+            rules.push(r.clone());
+        }
+        for kw in cfg.custom_words.iter().chain(custom_fields.iter()) {
             let trimmed = kw.trim();
-            if !trimmed.is_empty() {
-                if let Ok(rx) = Regex::new(&regex::escape(trimmed)) {
-                    specs.push((rx, "字段_".to_string(), false));
-                }
+            if trimmed.is_empty() {
+                continue;
             }
+            rules.push(PatternRule {
+                id: format!("custom_{}", trimmed),
+                label: "自定义敏感词".to_string(),
+                kind: "literal".to_string(),
+                pattern: trimmed.to_string(),
+                prefix: cfg.placeholder.default_prefix.clone(),
+                levels: vec![1],
+                enabled: true,
+                priority: 200,
+                action: Action {
+                    kind: "code".to_string(),
+                    reversible: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
         }
-        for (key, prefix, pat) in BUILTINS {
-            if enabled.contains(*key) {
-                if let Ok(rx) = Regex::new(pat) {
-                    specs.push((rx, (*prefix).to_string(), true));
-                }
-            }
-        }
+        // 优先级高的先参与“同起点更长优先”排序
+        let mut specs: Vec<CompiledSpec> = rules.iter().filter_map(compile_rule).collect();
+        specs.sort_by(|a, b| b.rule.priority.cmp(&a.rule.priority));
+
+        let mut ignore_words: HashSet<String> = cfg.ignore_words.iter().cloned().collect();
+        ignore_words.extend(extra_ignore.into_iter().filter(|w| !w.is_empty()));
 
         Self {
             specs,
+            placeholder: cfg.placeholder.clone(),
+            ignore_words,
             state: Mutex::new(SensitiveState {
                 val_to_code: HashMap::new(),
                 code_to_val: HashMap::new(),
@@ -77,84 +203,149 @@ impl SensitiveMasker {
         }
     }
 
-    pub fn code_for(&self, value: &str, prefix: &str) -> String {
+    fn assign_code(&self, value: &str, prefix: &str, reversible: bool) -> (String, usize) {
         let mut st = self.state.lock().unwrap();
         let key = (prefix.to_string(), value.to_string());
-        if let Some(c) = st.val_to_code.get(&key) {
-            return c.clone();
+        if let Some(c) = st.val_to_code.get(&key).cloned() {
+            let seq = *st.seqs.get(prefix).unwrap_or(&1);
+            if reversible && !st.code_to_val.contains_key(&c) {
+                st.code_to_val.insert(c.clone(), value.to_string());
+            }
+            return (c, seq);
         }
         let n = *st.seqs.get(prefix).unwrap_or(&0) + 1;
         st.seqs.insert(prefix.to_string(), n);
-        let code = format!("{}{:03}", prefix, n);
+        let code = format_code(&self.placeholder.code_template, prefix, n);
         st.val_to_code.insert(key, code.clone());
-        st.code_to_val.insert(code.clone(), value.to_string());
-        code
+        if reversible {
+            st.code_to_val.insert(code.clone(), value.to_string());
+        }
+        (code, n)
     }
 
+    /// 为同一原值分配确定性的可还原代号（同批内同值同码）。
+    pub fn code_for(&self, value: &str, prefix: &str) -> String {
+        self.assign_code(value, prefix, true).0
+    }
+
+    /// 保留后 N 位的可逆代号：如 账号_001(尾号1234)。
     pub fn mask_last4(&self, value: &str, prefix: &str) -> String {
+        let (code, seq) = self.assign_code(value, prefix, true);
         let chars: Vec<char> = value.chars().collect();
-        let tail: String = if chars.len() >= 4 {
-            chars[chars.len() - 4..].iter().collect()
+        let tail_len = self.placeholder.tail_len.max(1);
+        let tail: String = if chars.len() >= tail_len {
+            chars[chars.len() - tail_len..].iter().collect()
         } else {
             value.to_string()
         };
-        let code = self.code_for(value, prefix);
-        let display = format!("{}(尾号{})", code, tail);
-        self.state
-            .lock()
-            .unwrap()
-            .code_to_val
-            .insert(display.clone(), value.to_string());
+        let display = format_masked_tail(&self.placeholder, prefix, seq, &tail);
+        if display != code {
+            self.state
+                .lock()
+                .unwrap()
+                .code_to_val
+                .insert(display.clone(), value.to_string());
+        }
         display
     }
 
-    fn find_matches(&self, text: &str) -> Vec<(usize, usize, String, String)> {
+    fn replacement_for(&self, rule: &PatternRule, value: &str) -> String {
+        let prefix = if rule.prefix.is_empty() {
+            self.placeholder.default_prefix.as_str()
+        } else {
+            rule.prefix.as_str()
+        };
+        match rule.action.kind.as_str() {
+            "remove" => String::new(),
+            "placeholder" => rule.action.replacement.replace("{value}", value),
+            "mask" => mask_value(value, &rule.action),
+            _ => {
+                // code：可逆/不可逆代号；keep_tail>0 时展示尾号后缀
+                let (code, seq) = self.assign_code(value, prefix, rule.action.reversible);
+                if rule.action.keep_tail > 0 {
+                    let chars: Vec<char> = value.chars().collect();
+                    let tail_len = rule.action.keep_tail.min(chars.len());
+                    let tail: String = chars[chars.len() - tail_len..].iter().collect();
+                    let display = format_masked_tail(&self.placeholder, prefix, seq, &tail);
+                    if rule.action.reversible && display != code {
+                        self.state
+                            .lock()
+                            .unwrap()
+                            .code_to_val
+                            .insert(display.clone(), value.to_string());
+                    }
+                    display
+                } else {
+                    code
+                }
+            }
+        }
+    }
+
+    fn find_matches(&self, text: &str) -> Vec<(usize, usize, usize, String)> {
+        // 返回 (start, end, spec_index, token)
         if text.is_empty() || self.specs.is_empty() {
             return Vec::new();
         }
-        let mut raw = Vec::new();
-        for (rx, prefix, use_g1) in &self.specs {
-            let mut offset = 0;
+        let mut raw: Vec<(usize, usize, i32, usize, String)> = Vec::new();
+        for (idx, spec) in self.specs.iter().enumerate() {
+            let mut offset = 0usize;
             while offset < text.len() {
-                if *use_g1 {
-                    let Some(caps) = rx.captures(&text[offset..]) else {
-                        break;
-                    };
-                    if let Some(m) = caps.get(1) {
-                        let s = offset + m.start();
-                        let e = offset + m.end();
-                        if s < e {
-                            raw.push((s, e, prefix.clone(), m.as_str().to_string()));
-                            offset = e;
-                            continue;
-                        }
-                    }
+                let Some(caps) = spec.rx.captures(&text[offset..]) else {
                     break;
+                };
+                let (s_rel, e_rel, token) = if spec.group == 0 {
+                    let Some(m) = caps.get(0) else { break };
+                    (m.start(), m.end(), m.as_str().to_string())
                 } else {
-                    let Some(m) = rx.find(&text[offset..]) else {
-                        break;
+                    let Some(m) = caps.get(spec.group) else {
+                        // 该组不存在时前进一位避免死循环
+                        offset += text[offset..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+                        continue;
                     };
-                    let s = offset + m.start();
-                    let e = offset + m.end();
-                    if s < e {
-                        raw.push((s, e, prefix.clone(), m.as_str().to_string()));
-                        offset = e;
-                    } else {
-                        break;
+                    (m.start(), m.end(), m.as_str().to_string())
+                };
+                if s_rel >= e_rel {
+                    offset += text[offset..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+                    continue;
+                }
+                let s = offset + s_rel;
+                let e = offset + e_rel;
+                let rule = &spec.rule;
+                if self.ignore_words.contains(&token) {
+                    offset = offset + e_rel;
+                    continue;
+                }
+                if !rule.context_words.is_empty() {
+                    let window = context_window(text, s, e, rule.context_chars.max(1));
+                    if !rule.context_words.iter().any(|w| !w.is_empty() && window.contains(w)) {
+                        offset = offset + e_rel;
+                        continue;
                     }
                 }
+                if !passes_validators(rule, &token) {
+                    offset = offset + e_rel;
+                    continue;
+                }
+                raw.push((s, e, rule.priority, idx, token));
+                offset = offset + e_rel;
             }
         }
         if raw.is_empty() {
             return Vec::new();
         }
-        raw.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| (b.1 - b.0).cmp(&(a.1 - a.0))));
+        // 起点升序，优先级降序，同起点更长优先
+        raw.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| (b.1 - b.0).cmp(&(a.1 - a.0)))
+        });
         let mut chosen = Vec::new();
-        let mut cur_end = 0;
-        for item in raw {
-            if item.0 >= cur_end {
-                cur_end = item.1;
-                chosen.push(item);
+        let mut cur_end = 0usize;
+        for (s, e, _, idx, token) in raw {
+            if s >= cur_end {
+                cur_end = e;
+                chosen.push((s, e, idx, token));
             }
         }
         chosen
@@ -173,7 +364,7 @@ impl SensitiveMasker {
         }
         let mut out = String::with_capacity(text.len());
         let mut last = 0;
-        for (s, e, prefix, val) in matches {
+        for (s, e, idx, val) in matches {
             if s > last {
                 let gap = &text[last..s];
                 if let Some(ref f) = fallback {
@@ -182,7 +373,8 @@ impl SensitiveMasker {
                     out.push_str(gap);
                 }
             }
-            out.push_str(&self.code_for(&val, &prefix));
+            let rule = &self.specs[idx].rule;
+            out.push_str(&self.replacement_for(rule, &val));
             last = e;
         }
         if last < text.len() {
@@ -226,8 +418,58 @@ impl SensitiveMasker {
         hits
     }
 
+    /// 审阅用：返回文本中命中的规则明细（不替换）。
+    pub fn discover(&self, text: &str) -> Vec<(String, String)> {
+        self.find_matches(text)
+            .into_iter()
+            .map(|(_, _, idx, token)| {
+                let rule = &self.specs[idx].rule;
+                let label = if rule.label.is_empty() {
+                    rule.id.clone()
+                } else {
+                    rule.label.clone()
+                };
+                (label, token)
+            })
+            .collect()
+    }
+
     pub fn key_map(&self) -> HashMap<String, String> {
         self.state.lock().unwrap().code_to_val.clone()
+    }
+
+    /// 测试规则：返回一段文本的命中明细（不写入状态/还原映射）。
+    pub fn test_matches(&self, text: &str) -> Vec<serde_json::Value> {
+        self.find_matches(text)
+            .into_iter()
+            .map(|(s, e, idx, token)| {
+                let rule = &self.specs[idx].rule;
+                let replacement = match rule.action.kind.as_str() {
+                    "remove" => String::new(),
+                    "placeholder" => rule.action.replacement.replace("{value}", &token),
+                    "mask" => mask_value(&token, &rule.action),
+                    _ => {
+                        let prefix = if rule.prefix.is_empty() {
+                            self.placeholder.default_prefix.as_str()
+                        } else {
+                            rule.prefix.as_str()
+                        };
+                        format!("{}{}...", prefix, "")
+                            .replace("...", &format_code(&self.placeholder.code_template, prefix, 1))
+                    }
+                };
+                serde_json::json!({
+                    "rule_id": rule.id,
+                    "label": rule.label,
+                    "start": s,
+                    "end": e,
+                    "text": token,
+                    "replacement": replacement,
+                    "action": rule.action.kind,
+                    "reversible": rule.action.reversible,
+                })
+            })
+            .collect()
     }
 }
 
