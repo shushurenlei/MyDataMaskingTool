@@ -2,7 +2,6 @@ name: 构建发布 Rust+Tauri（Windows & macOS）
 
 on:
   push:
-    branches: ['main', 'rust-tauri-poc']
     tags: ['v*']
   workflow_dispatch:
 
