@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableDelayedExpansion
 
 set "APP_DIR=%~dp0"
-set "EXE=%APP_DIR%脱敏工具.exe"
+set "EXE=%APP_DIR%MyDataMaskingTool.exe"
 set "LOG=%APP_DIR%启动诊断_环境.txt"
 
 echo 正在采集系统环境并尝试启动脱敏工具，请稍候...
@@ -61,11 +61,11 @@ echo 正在采集系统环境并尝试启动脱敏工具，请稍候...
   reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv 2>&1
   reg query "HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv 2>&1
   echo.
-  echo --- 启动脱敏工具.exe ---
+  echo --- 启动 MyDataMaskingTool.exe ---
 ) > "%LOG%" 2>&1
 
 if not exist "%EXE%" (
-  echo 未找到脱敏工具.exe，请确认已完整解压！
+  echo 未找到 MyDataMaskingTool.exe，请确认与诊断脚本在同一目录！
   pause
   exit /b 1
 )

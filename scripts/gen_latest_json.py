@@ -43,6 +43,8 @@ def main():
 
     def add(keys, artifact_path, sig_path):
         name = os.path.basename(artifact_path)
+        if not name.isascii() or any(ch.isspace() for ch in name):
+            fail(f"更新包文件名含非 ASCII 字符或空白，GitHub Releases 上传后会改名导致 404: {name}")
         url = f"https://github.com/{repo}/releases/download/{quote(tag)}/{quote(name)}"
         signature = open(sig_path, encoding="utf-8").read().strip()
         for key in keys:

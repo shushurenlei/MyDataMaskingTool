@@ -59,15 +59,14 @@ cargo build --release    # 编译可执行文件
 2. 执行 `scripts/release.sh 3.1.0 "更新说明"`：同步版本号、提交、打 tag 并推送。
 3. GitHub Actions 自动完成：
    - 运行 `cargo test --release`
-   - 用 `cargo tauri build` 构建 Windows NSIS 安装包与 macOS 通用 `.app/.dmg`，并生成签名更新包与 `latest.json`
-   - 通过 `tauri-action` 创建 GitHub Release，上传安装包、签名与 `latest.json`
-   - 同时上传 Windows/macOS 绿色版 zip 作为手动下载附件
+   - 用 `cargo tauri build` 并行构建 Windows NSIS 安装包（`MyDataMaskingTool_<版本>_x64-setup.exe`）与 macOS 通用镜像（`MyDataMaskingTool_<版本>_universal.dmg`），并生成签名更新包与 `latest.json`
+   - 统一发布到 GitHub Releases（用户安装一次后，后续均通过应用内自动更新升级）
 
 应用内“检查更新”会读取 `https://github.com/shushurenlei/MyDataMaskingTool/releases/latest/download/latest.json`，校验签名后下载安装并重启。工具主流程仍然离线，只有用户主动点击检查更新时才会访问网络。
 
 ## 映射配置
 
-- 映射表文件默认路径：程序同级 `config/rules.json`，首次启动为空表。
+- 映射表文件默认保存在本机用户数据目录（Windows 为 `%APPDATA%\desensitize-tool\config\rules.json`，macOS 为 `~/Library/Application Support/desensitize-tool/config/rules.json`），与程序安装目录隔离，升级或自动更新不会覆盖；首次启动为空表。
 - 可在界面「公司映射」区域展开编辑、新增行、导入已有 `rules.json`、保存配置。
 - 映射表格式与旧版 `version: 5` 兼容（`rows` / `banks` / `others` / `pan_alias_code`）。
 - 映射表属于敏感数据，**不要提交到代码仓库**；`.gitignore` 已忽略 `config/rules.json`。

@@ -17,7 +17,6 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
@@ -35,35 +34,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-
-      - name: 生成更新说明
-        id: notes
-        shell: bash
-        run: |
-          CURRENT_TAG="${GITHUB_REF_NAME}"
-          TAG_TYPE="$(git cat-file -t "refs/tags/${CURRENT_TAG}" 2>/dev/null || true)"
-          TAG_MSG=""
-          if [ "${TAG_TYPE}" = "tag" ]; then
-            TAG_MSG="$(git tag -l --format='%(contents)' "${CURRENT_TAG}" | sed '/^[[:space:]]*$/d' || true)"
-          fi
-          if [ -n "${TAG_MSG}" ]; then
-            NOTES="${TAG_MSG}"
-          else
-            PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -n 1 || true)"
-            if [ -n "${PREV_TAG}" ]; then
-              NOTES="$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' | grep -v '^- chore(release):' || true)"
-            else
-              NOTES="$(git log -n 10 --no-merges --pretty=format:'- %s' || true)"
-            fi
-          fi
-          if [ -z "${NOTES}" ]; then
-            NOTES="- 常规维护与稳定性优化"
-          fi
-          {
-            echo "body<<EOF"
-            echo "${NOTES}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
 
       - name: Windows 启用长路径
         if: matrix.platform == 'windows'
@@ -110,60 +80,14 @@ jobs:
           path: tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/
           if-no-files-found: error
 
-      - name: 组装 Windows 绿色版目录
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $app = 'out_pkg\脱敏工具'
-          New-Item -ItemType Directory -Force -Path "$app\config" | Out-Null
-          New-Item -ItemType Directory -Force -Path "$app\logs"   | Out-Null
-          $bin = "tauri-app\src-tauri\target\${{ matrix.target }}\release\desensitize-tool.exe"
-          if (-not (Test-Path $bin)) { $bin = "tauri-app\src-tauri\target\release\desensitize-tool.exe" }
-          Copy-Item $bin "$app\脱敏工具.exe" -Force
-          Copy-Item 'scripts\诊断启动.bat'       "$app\诊断启动.bat" -Force
-          Copy-Item 'config\rules.example.json' "$app\config\" -Force
-          Copy-Item 'config\patterns.json'      "$app\config\" -Force
-          Copy-Item 'config\说明.txt'            "$app\config\" -Force
-          New-Item -ItemType File -Force -Path "$app\logs\.keep" | Out-Null
-          Get-ChildItem -Recurse $app | Select-Object FullName, Length
-
-      - name: 组装 macOS 绿色版目录
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          APP="out_pkg/脱敏工具.app"
-          mkdir -p "$APP/Contents/MacOS/config" "$APP/Contents/MacOS/logs" "$APP/Contents/Resources"
-          BIN="tauri-app/src-tauri/target/${{ matrix.target }}/release/desensitize-tool"
-          [ -f "$BIN" ] || BIN="tauri-app/src-tauri/target/release/desensitize-tool"
-          cp "$BIN" "$APP/Contents/MacOS/desensitize-tool"
-          cp tauri-app/src-tauri/icons/icon.icns "$APP/Contents/Resources/icon.icns"
-          cp config/rules.example.json config/patterns.json config/说明.txt "$APP/Contents/MacOS/config/"
-          VER="${GITHUB_REF_NAME#v}"
-          cat > "$APP/Contents/Info.plist" << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>脱敏工具</string>
-            <key>CFBundleDisplayName</key><string>脱敏工具</string>
-            <key>CFBundleIdentifier</key><string>com.audit.desensitize-tool</string>
-            <key>CFBundleVersion</key><string>${VER}</string>
-            <key>CFBundleShortVersionString</key><string>${VER}</string>
-            <key>CFBundleExecutable</key><string>desensitize-tool</string>
-            <key>CFBundleIconFile</key><string>icon.icns</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          EOF
-          codesign --force --deep --sign - "$APP"
-          du -sh "$APP"
-
-      - name: 上传构建产物
+      - name: 上传安装包（非 Tag 构建预览）
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         uses: actions/upload-artifact@v4
         with:
-          name: 脱敏工具-rust-${{ matrix.platform }}
-          path: out_pkg/
+          name: MyDataMaskingTool-${{ matrix.platform }}-installer
+          path: |
+            tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   release:
@@ -207,16 +131,14 @@ jobs:
         with:
           path: artifacts
 
-      - name: 打包绿色版并生成 latest.json
+      - name: 整理发布产物并生成 latest.json
         shell: bash
         run: |
           mkdir -p release_assets
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/DataMaskingTool-${TAG}-windows-green.zip" .)
-          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/DataMaskingTool-${TAG}-macos-green.zip" .)
-          find artifacts/tauri-bundle-windows -type f \( -name '*.exe' -o -name '*.exe.sig' \) | while read -r f; do cp "$f" release_assets/; done
-          find artifacts/tauri-bundle-macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) | while read -r f; do cp "$f" release_assets/; done
+          find artifacts/tauri-bundle-windows -type f \( -name '*-setup.exe' -o -name '*-setup.exe.sig' \) -exec cp {} release_assets/ \;
+          find artifacts/tauri-bundle-macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} release_assets/ \;
           python3 scripts/gen_latest_json.py release_assets "${TAG}" "${VERSION}" release_notes.txt release_assets/latest.json
           ls -lh release_assets/
 
@@ -228,7 +150,7 @@ jobs:
       - name: 发布到 GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          name: "脱敏工具 ${{ github.ref_name }}"
+          name: "MyDataMaskingTool ${{ github.ref_name }}"
           body_path: release_notes.txt
           files: release_assets/*
           overwrite_files: true

@@ -63,27 +63,20 @@ fn dir_writable(dir: &Path) -> bool {
 }
 
 /// 程序数据根目录：
-/// - 绿色版/便携版（exe 同级存在 config 或可写）→ exe 同级目录；
-/// - 安装版（如 macOS .app 在 /Applications，bundle 只读）→ 用户数据目录。
+/// - 便携模式（exe 同级已有 config 目录，兼容旧版目录）→ exe 同级目录；
+/// - 安装版默认模式 → 系统用户数据目录（与程序安装目录隔离，升级/自动更新不丢配置）；
+/// - 若用户数据目录不可写（部分受限内网环境），再回退到 exe 同级目录。
 fn app_data_root() -> PathBuf {
     let exe = exe_dir();
-    // 绿色版：exe 同级已有 config 目录（CI 组装的绿色版目录、便携 .app）
     if exe.join("config").exists() {
         return exe;
     }
-    // macOS 安装版 .app：不往 .app 包内写数据（会破坏签名，且更新会整体替换）
-    let exe_str = exe.to_string_lossy();
-    if cfg!(target_os = "macos") && exe_str.contains(".app/Contents/MacOS") {
-        return dirs::data_dir()
-            .map(|d| d.join("desensitize-tool"))
-            .unwrap_or(exe);
+    if let Some(data_dir) = dirs::data_dir().map(|d| d.join("desensitize-tool")) {
+        if dir_writable(&data_dir) {
+            return data_dir;
+        }
     }
-    if dir_writable(&exe) {
-        return exe;
-    }
-    dirs::data_dir()
-        .map(|d| d.join("desensitize-tool"))
-        .unwrap_or(exe)
+    exe
 }
 
 fn config_dir() -> PathBuf {
