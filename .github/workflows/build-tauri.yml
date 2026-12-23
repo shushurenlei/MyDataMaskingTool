@@ -89,28 +89,26 @@ jobs:
       - name: 安装 Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: 构建并发布（Tauri bundle + 自动更新清单）
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        with:
-          projectPath: tauri-app
-          tauriScript: cargo tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: "脱敏工具 ${{ github.ref_name }}"
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
-          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
-
-      - name: 构建（非发布，不生成签名更新包）
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      - name: 构建 Tauri 安装包与更新包
         working-directory: tauri-app
-        run: cargo tauri build --target ${{ matrix.target }} --no-bundle
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          else
+            cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} \
+              --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+
+      - name: 上传 Tauri 打包产物
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-bundle-${{ matrix.platform }}
+          path: tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/
+          if-no-files-found: error
 
       - name: 组装 Windows 绿色版目录
         if: matrix.platform == 'windows'
@@ -168,27 +166,69 @@ jobs:
           path: out_pkg/
           if-no-files-found: error
 
-  release-green:
+  release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: 下载双平台绿色版产物
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 生成更新说明
+        id: notes
+        shell: bash
+        run: |
+          CURRENT_TAG="${GITHUB_REF_NAME}"
+          TAG_TYPE="$(git cat-file -t "refs/tags/${CURRENT_TAG}" 2>/dev/null || true)"
+          TAG_MSG=""
+          if [ "${TAG_TYPE}" = "tag" ]; then
+            TAG_MSG="$(git tag -l --format='%(contents)' "${CURRENT_TAG}" | sed '/^[[:space:]]*$/d' || true)"
+          fi
+          if [ -n "${TAG_MSG}" ]; then
+            NOTES="${TAG_MSG}"
+          else
+            PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -n 1 || true)"
+            if [ -n "${PREV_TAG}" ]; then
+              NOTES="$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' | grep -v '^- chore(release):' || true)"
+            else
+              NOTES="$(git log -n 10 --no-merges --pretty=format:'- %s' || true)"
+            fi
+          fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="- 常规维护与稳定性优化"
+          fi
+          printf '%s\n' "${NOTES}" > release_notes.txt
+
+      - name: 下载全部构建产物
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
-      - name: 打包为绿色版压缩包
+      - name: 打包绿色版并生成 latest.json
         shell: bash
         run: |
           mkdir -p release_assets
           TAG="${GITHUB_REF_NAME}"
-          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/脱敏工具-${TAG}-windows-green.zip" .)
-          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/脱敏工具-${TAG}-macos-green.zip" .)
+          VERSION="${TAG#v}"
+          (cd artifacts/脱敏工具-rust-windows && zip -r "../../release_assets/DataMaskingTool-${TAG}-windows-green.zip" .)
+          (cd artifacts/脱敏工具-rust-macos   && zip -r "../../release_assets/DataMaskingTool-${TAG}-macos-green.zip" .)
+          find artifacts/tauri-bundle-windows -type f \( -name '*.exe' -o -name '*.exe.sig' \) | while read -r f; do cp "$f" release_assets/; done
+          find artifacts/tauri-bundle-macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) | while read -r f; do cp "$f" release_assets/; done
+          python3 scripts/gen_latest_json.py release_assets "${TAG}" "${VERSION}" release_notes.txt release_assets/latest.json
           ls -lh release_assets/
 
-      - name: 上传绿色版到 GitHub Release
+      - name: 清理同名旧 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete "${GITHUB_REF_NAME}" --yes 2>/dev/null || true
+
+      - name: 发布到 GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          files: release_assets/*.zip
-          generate_release_notes: false
+          name: "脱敏工具 ${{ github.ref_name }}"
+          body_path: release_notes.txt
+          files: release_assets/*
+          overwrite_files: true
