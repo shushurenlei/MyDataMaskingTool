@@ -56,7 +56,9 @@ cargo build --release    # 编译可执行文件
 ### 发版与自动更新
 
 1. 在仓库 Secrets 配置 `TAURI_SIGNING_PRIVATE_KEY`（`npx @tauri-apps/cli@2 signer generate` 生成密钥对，公钥已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`）。当前密钥未设置密码，因此无需配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；如改用带密码的密钥，再在 workflow 中补上该环境变量。
-2. 执行 `scripts/release.sh 3.1.0 "更新说明"`：同步版本号、提交、打 tag 并推送。
+2. 执行发版脚本（内置 `cargo test --offline` 前置校验）：
+   - 正式升版：`scripts/release.sh 3.1.2 "更新说明"`（同步版本号、提交、打新 tag 并推送）
+   - 同版本覆盖重发（日常调试）：`scripts/release.sh --same -m "提交说明" ["更新说明"]`（沿用当前版本号并强推 tag，省略更新说明时自动保留原 tag 附注）
 3. GitHub Actions 自动完成：
    - 运行 `cargo test --release`
    - 用 `cargo tauri build` 并行构建 Windows NSIS 安装包（`MyDataMaskingTool_<版本>_x64-setup.exe`）与 macOS 通用镜像（`MyDataMaskingTool_<版本>_universal.dmg`），并生成签名更新包与 `latest.json`
