@@ -62,7 +62,7 @@ cargo build --release    # 编译可执行文件
    - 用 `cargo tauri build` 并行构建 Windows NSIS 安装包（`MyDataMaskingTool_<版本>_x64-setup.exe`）与 macOS 通用镜像（`MyDataMaskingTool_<版本>_universal.dmg`），并生成签名更新包与 `latest.json`
    - 统一发布到 GitHub Releases（用户安装一次后，后续均通过应用内自动更新升级）
 
-应用内“检查更新”会读取 `https://github.com/shushurenlei/MyDataMaskingTool/releases/latest/download/latest.json`，校验签名后下载安装并重启。工具主流程仍然离线，只有用户主动点击检查更新时才会访问网络。
+应用启动后会静默读取 `https://github.com/shushurenlei/MyDataMaskingTool/releases/latest/download/latest.json`（10 秒超时，离线环境自动静默跳过），发现新版本时在顶部弹出更新横幅并高亮右上角入口；校验签名后可一键下载安装并重启。也可在更新弹窗中关闭自动检查。脱敏与还原主流程全程纯离线。
 
 ## 映射配置
 

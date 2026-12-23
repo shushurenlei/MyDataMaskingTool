@@ -932,7 +932,11 @@ fn start_restore(
 
 #[tauri::command]
 async fn check_update(app: AppHandle) -> serde_json::Value {
-    let updater = match app.updater() {
+    let updater = match app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+    {
         Ok(u) => u,
         Err(e) => return serde_json::json!({ "error": format!("初始化更新器失败: {}", e) }),
     };

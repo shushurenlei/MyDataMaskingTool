@@ -1002,6 +1002,59 @@
     margin: 0 2px;
   }
 
+  .update-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    border-radius: 10px;
+    background: var(--accent-soft-bg);
+    border: 1px solid var(--accent-soft-border);
+    color: var(--accent-soft-text);
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+
+  .update-banner-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .update-banner-text {
+    min-width: 0;
+    line-height: 1.45;
+  }
+
+  .update-banner-notes {
+    color: var(--text-secondary);
+    font-size: 12px;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .update-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  #navUpdate.has-update {
+    background: var(--accent-soft-bg);
+    border-color: var(--accent-soft-border);
+    color: var(--accent-soft-text);
+    font-weight: 600;
+  }
+
   .preview-box {
     border: 1px solid var(--border-input);
     background: var(--bg-card-subtle);
@@ -1230,14 +1283,14 @@
   </div>
 
   <div class="topbar-right">
-    <button class="btn btn-sm btn-ghost" id="navUpdate" onclick="checkUpdateNow()" title="检查新版本（需要联网）">
+    <button class="btn btn-sm btn-ghost" id="navUpdate" onclick="openUpdateDialog()" title="检查新版本（需要联网）">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
         <path d="M3 3v5h5"/>
         <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
         <path d="M16 16h5v5"/>
       </svg>
-      检查更新
+      <span id="navUpdateLabel">检查更新</span>
     </button>
 
     <div class="theme-segmented" role="group" aria-label="界面主题">
@@ -1267,6 +1320,22 @@
 </header>
 
 <main class="page">
+  <!-- 新版本自动提示横幅（检测到新版本时展示，离线静默不打扰） -->
+  <div id="updateBanner" class="update-banner" style="display:none">
+    <div class="update-banner-main">
+      <span class="update-dot"></span>
+      <div class="update-banner-text">
+        <div id="updateBannerTitle">发现新版本</div>
+        <div id="updateBannerNotes" class="update-banner-notes"></div>
+      </div>
+    </div>
+    <div class="row" style="gap:6px;flex-shrink:0">
+      <button class="btn btn-sm btn-primary" onclick="openUpdateDialog()">查看并更新</button>
+      <button class="btn btn-sm btn-ghost" onclick="skipThisUpdateVersion()">跳过此版本</button>
+      <button class="btn btn-sm btn-ghost" onclick="dismissUpdateBanner()" title="本次关闭">✕</button>
+    </div>
+  </div>
+
   <div class="page-header">
     <h1 class="page-title" id="pageTitle">批量脱敏</h1>
     <p class="page-subtitle" id="pageSubtitle">纯本地离线处理文档中的公司、账号、人名与证件信息，保留原格式且不覆盖源文件。</p>
@@ -2200,8 +2269,15 @@
         <div class="progress"><div id="updateProgBar"></div></div>
         <span class="progress-text" id="updateProgText"></span>
       </div>
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)">
+        <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px;color:var(--text-secondary)">
+          <input type="checkbox" class="chk" id="autoCheckUpdateChk" checked onchange="setAutoCheckUpdatePref(this.checked)">
+          <span>启动时自动检查新版本（离线环境下自动静默跳过，不影响脱敏使用）</span>
+        </label>
+      </div>
     </div>
     <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="checkUpdateNow(true)">重新检查</button>
       <button class="btn btn-ghost" onclick="closeUpdateModal()">关闭</button>
       <button class="btn btn-primary" id="updateInstallBtn" onclick="installUpdateNow()" style="display:none">立即更新并重启</button>
     </div>
@@ -2457,6 +2533,7 @@ async function initApp() {
     await loadRules(true);
     await loadPatterns(true);
     await pywebview.api.report_ready('映射配置路径 = ' + path);
+    initUpdateAutoCheck();
   } catch (e) {
     const msg = '初始化失败：' + e;
     const rh = document.getElementById('rulesHint');
@@ -4048,18 +4125,110 @@ window.onRestoreFail = function(summary) {
 };
 
 // ---- 软件更新 ----
+const AUTO_UPDATE_KEY = 'desensitize_auto_check_update';
+const IGNORED_UPDATE_VER_KEY = 'desensitize_ignored_update_ver';
 let updateVersion = '';
+let cachedUpdateInfo = null;
+let updateCheckInFlight = false;
+
+function isAutoCheckUpdateEnabled() {
+  try { return localStorage.getItem(AUTO_UPDATE_KEY) !== '0'; } catch (_) { return true; }
+}
+function setAutoCheckUpdatePref(enabled) {
+  try { localStorage.setItem(AUTO_UPDATE_KEY, enabled ? '1' : '0'); } catch (_) {}
+  showToast(enabled ? '已开启启动时自动检查更新' : '已关闭启动时自动检查更新');
+}
+function getIgnoredUpdateVersion() {
+  try { return localStorage.getItem(IGNORED_UPDATE_VER_KEY) || ''; } catch (_) { return ''; }
+}
+function dismissUpdateBanner() {
+  const b = document.getElementById('updateBanner');
+  if (b) b.style.display = 'none';
+}
+function skipThisUpdateVersion() {
+  if (cachedUpdateInfo && cachedUpdateInfo.version) {
+    try { localStorage.setItem(IGNORED_UPDATE_VER_KEY, String(cachedUpdateInfo.version)); } catch (_) {}
+  }
+  dismissUpdateBanner();
+  showToast('已跳过该版本横幅提醒，仍可随时点击右上角更新');
+}
+function syncAutoCheckCheckbox() {
+  const chk = document.getElementById('autoCheckUpdateChk');
+  if (chk) chk.checked = isAutoCheckUpdateEnabled();
+}
+function renderUpdateAvailableUI(res, showBanner) {
+  cachedUpdateInfo = res;
+  updateVersion = res.version || '';
+  const navBtn = document.getElementById('navUpdate');
+  const navLabel = document.getElementById('navUpdateLabel');
+  if (navBtn) navBtn.classList.add('has-update');
+  if (navLabel) navLabel.textContent = `新版本 v${updateVersion}`;
+  if (showBanner && getIgnoredUpdateVersion() !== updateVersion) {
+    const notesFirstLine = ((res.notes || '').trim().split(/\r?\n/)[0] || '常规维护与体验优化').slice(0, 80);
+    const titleEl = document.getElementById('updateBannerTitle');
+    const notesEl = document.getElementById('updateBannerNotes');
+    const banner = document.getElementById('updateBanner');
+    if (titleEl) {
+      titleEl.innerHTML = `发现新版本 <b>v${escapeHtml(updateVersion)}</b>（当前 v${escapeHtml(res.current_version || '')}）`;
+    }
+    if (notesEl) notesEl.textContent = notesFirstLine;
+    if (banner) banner.style.display = '';
+  }
+}
+function renderUpdateModalDetail(res) {
+  updateVersion = res.version || '';
+  const notes = (res.notes || '').trim() || '常规维护与体验优化';
+  document.getElementById('updateBody').innerHTML =
+    `发现新版本 <b>v${escapeHtml(updateVersion)}</b>（当前 v${escapeHtml(res.current_version || '')}）`
+    + `<div class="scroll" style="max-height:160px;margin-top:10px;padding:10px 12px;white-space:pre-wrap;color:var(--text-secondary)">${escapeHtml(notes)}</div>`;
+  const btn = document.getElementById('updateInstallBtn');
+  btn.disabled = false;
+  btn.textContent = '立即更新并重启';
+  btn.style.display = '';
+}
+function initUpdateAutoCheck() {
+  syncAutoCheckCheckbox();
+  if (!isAutoCheckUpdateEnabled()) return;
+  setTimeout(async () => {
+    if (updateCheckInFlight) return;
+    updateCheckInFlight = true;
+    try {
+      const res = await pywebview.api.check_update();
+      if (res && res.available) {
+        renderUpdateAvailableUI(res, true);
+      }
+    } catch (_) {
+      // 离线或无网络时静默忽略，不打扰用户
+    } finally {
+      updateCheckInFlight = false;
+    }
+  }, 1500);
+}
 function closeUpdateModal() { document.getElementById('updateModal').classList.remove('show'); }
-async function checkUpdateNow() {
+function openUpdateDialog() {
+  syncAutoCheckCheckbox();
+  if (cachedUpdateInfo && cachedUpdateInfo.available) {
+    document.getElementById('updateProgressBox').style.display = 'none';
+    renderUpdateModalDetail(cachedUpdateInfo);
+    document.getElementById('updateModal').classList.add('show');
+    return;
+  }
+  checkUpdateNow(true);
+}
+async function checkUpdateNow(force) {
+  syncAutoCheckCheckbox();
   document.getElementById('updateBody').innerHTML = '正在检查更新…';
   document.getElementById('updateInstallBtn').style.display = 'none';
   document.getElementById('updateProgressBox').style.display = 'none';
   document.getElementById('updateModal').classList.add('show');
   let res;
+  updateCheckInFlight = true;
   try {
     res = await pywebview.api.check_update();
   } catch (e) {
     res = { error: String(e) };
+  } finally {
+    updateCheckInFlight = false;
   }
   if (res && res.error) {
     document.getElementById('updateBody').innerHTML =
@@ -4067,16 +4236,18 @@ async function checkUpdateNow() {
     return;
   }
   if (!res || !res.available) {
+    cachedUpdateInfo = null;
+    const navBtn = document.getElementById('navUpdate');
+    const navLabel = document.getElementById('navUpdateLabel');
+    if (navBtn) navBtn.classList.remove('has-update');
+    if (navLabel) navLabel.textContent = '检查更新';
+    dismissUpdateBanner();
     document.getElementById('updateBody').innerHTML =
       '当前已是最新版本（' + escapeHtml(res && res.current_version || '') + '）。';
     return;
   }
-  updateVersion = res.version || '';
-  const notes = (res.notes || '').trim() || '常规维护与体验优化';
-  document.getElementById('updateBody').innerHTML =
-    `发现新版本 <b>v${escapeHtml(updateVersion)}</b>（当前 ${escapeHtml(res.current_version || '')}）`
-    + `<div class="scroll" style="max-height:160px;margin-top:10px;padding:10px 12px;white-space:pre-wrap;color:var(--text-secondary)">${escapeHtml(notes)}</div>`;
-  document.getElementById('updateInstallBtn').style.display = '';
+  renderUpdateAvailableUI(res, false);
+  renderUpdateModalDetail(res);
 }
 async function installUpdateNow() {
   const btn = document.getElementById('updateInstallBtn');
@@ -4085,7 +4256,14 @@ async function installUpdateNow() {
   document.getElementById('updateProgressBox').style.display = 'flex';
   document.getElementById('updateProgBar').style.width = '0';
   document.getElementById('updateProgText').textContent = '准备下载…';
-  const res = await pywebview.api.install_update();
+  let res = await pywebview.api.install_update();
+  if (res && res.error && String(res.error).includes('请先检查更新')) {
+    const chk = await pywebview.api.check_update();
+    if (chk && chk.available) {
+      cachedUpdateInfo = chk;
+      res = await pywebview.api.install_update();
+    }
+  }
   if (res && res.error) {
     btn.disabled = false;
     btn.textContent = '立即更新并重启';
