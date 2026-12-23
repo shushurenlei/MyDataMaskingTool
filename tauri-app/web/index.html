@@ -1185,7 +1185,7 @@
     <p class="page-subtitle" id="pageSubtitle">纯本地离线处理文档中的机构、账号、人名与证件信息，保留原格式且不覆盖源文件。</p>
     <div class="nav-tabs">
       <button class="nav-tab active" id="navMask" onclick="switchView('mask')">批量脱敏</button>
-      <button class="nav-tab" id="navPatterns" onclick="switchView('patterns')">通用规则</button>
+      <button class="nav-tab" id="navPatterns" onclick="switchView('patterns')">高级规则</button>
       <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原</button>
     </div>
   </div>
@@ -1250,7 +1250,7 @@
         </div>
         <div>
           <div class="section-title">公司映射表</div>
-          <div class="section-desc">用户本地维护的公司、银行账号与别名映射。程序不内置任何真实公司信息。</div>
+          <div class="section-desc">维护公司名称、特定银行账号与固定代号的对应关系（<span class="mono">rules.json</span>）。若只需脱敏手机、身份证、人名等通用字段，可留空不填。</div>
         </div>
       </div>
 
@@ -1262,7 +1262,7 @@
           </div>
           <div class="row">
             <button class="btn btn-sm btn-ghost" id="toggleRulesBtn" onclick="toggleRulesPanel()">展开编辑</button>
-            <button class="btn btn-sm" onclick="chooseRules()">导入/更换</button>
+            <button class="btn btn-sm" onclick="chooseRules()">导入映射表</button>
             <button class="btn btn-sm btn-ghost" onclick="newMapping()">新建空表</button>
           </div>
         </div>
@@ -1328,7 +1328,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label">自动识别普通中文人名</div>
-              <div class="setting-desc">离线扫描文档中的中文姓名并替换为统一代号，具体词库可在「通用规则」中调整。</div>
+              <div class="setting-desc">离线扫描文档中的中文姓名并替换为统一代号，姓氏表与排除词库可在「高级规则」中维护。</div>
             </div>
             <label class="switch">
               <input type="checkbox" id="enableNer" checked onchange="syncNerWhitelistVis()">
@@ -1337,7 +1337,7 @@
           </div>
           <div class="card-block" id="nerWhitelistRow" style="padding-top:0;border-top:none">
             <div class="field-group">
-              <label>人名忽略白名单（可选，逗号或换行分隔）</label>
+              <label>本次任务·人名白名单（可选，逗号或换行分隔，防误伤地名/专有名词）</label>
               <input type="text" id="nerWhitelist" placeholder="例如：高新区,张家港">
             </div>
           </div>
@@ -1351,7 +1351,7 @@
               <div class="setting-desc">识别银行卡号及长数字账号，输出目录自动生成还原钥匙。</div>
             </div>
             <label class="switch">
-              <input type="checkbox" class="l1-builtin" value="bank_card" checked>
+              <input type="checkbox" class="l1-builtin" value="bank_card" checked onchange="onBuiltinToggle(this.value, this.checked)">
               <span class="switch-track"></span>
             </label>
           </div>
@@ -1361,7 +1361,7 @@
               <div class="setting-desc">识别中国大陆 11 位手机号码。</div>
             </div>
             <label class="switch">
-              <input type="checkbox" class="l1-builtin" value="phone" checked>
+              <input type="checkbox" class="l1-builtin" value="phone" checked onchange="onBuiltinToggle(this.value, this.checked)">
               <span class="switch-track"></span>
             </label>
           </div>
@@ -1371,7 +1371,7 @@
               <div class="setting-desc">识别中国大陆 18 位居民身份证号码。</div>
             </div>
             <label class="switch">
-              <input type="checkbox" class="l1-builtin" value="id_card" checked>
+              <input type="checkbox" class="l1-builtin" value="id_card" checked onchange="onBuiltinToggle(this.value, this.checked)">
               <span class="switch-track"></span>
             </label>
           </div>
@@ -1381,7 +1381,7 @@
               <div class="setting-desc">识别标准电子邮件地址。</div>
             </div>
             <label class="switch">
-              <input type="checkbox" class="l1-builtin" value="email" checked>
+              <input type="checkbox" class="l1-builtin" value="email" checked onchange="onBuiltinToggle(this.value, this.checked)">
               <span class="switch-track"></span>
             </label>
           </div>
@@ -1462,10 +1462,10 @@
         </div>
         <div class="card-block">
           <div class="field-group">
-            <label>允许原样保留的忽略词（逗号或换行分隔）</label>
+            <label>本次任务·临时忽略词（逗号或换行分隔）</label>
             <textarea id="ignoreWords" rows="2" placeholder="例如：人民币,集团" oninput="updateWordCount('ignoreWords','ignoreWordsCount')"></textarea>
             <div class="field-meta">
-              <span>命中这些词时将跳过替换，保持原文</span>
+              <span>仅对本次脱敏生效；长期固定忽略词请在「高级规则」中保存</span>
               <span id="ignoreWordsCount">已填 0 项</span>
             </div>
           </div>
@@ -1574,11 +1574,11 @@
   </div><!-- /viewMask -->
 
   <!-- =====================================================
-       VIEW 2: 通用规则 (config/patterns.json)
+       VIEW 2: 高级规则配置 (config/patterns.json)
        ===================================================== -->
   <div id="viewPatterns" class="sections" style="display:none">
 
-    <!-- 规则包路径 -->
+    <!-- 配置文件路径 -->
     <section class="section-row">
       <div class="section-meta">
         <div class="section-icon">
@@ -1588,19 +1588,20 @@
           </svg>
         </div>
         <div>
-          <div class="section-title">规则包文件</div>
-          <div class="section-desc">通用敏感规则包默认保存在 <span class="mono">config/patterns.json</span>，不含任何公司数据，可按需导入或覆盖。</div>
+          <div class="section-title">配置文件</div>
+          <div class="section-desc">存放正则/关键词规则、代号格式与人名词库（<span class="mono">patterns.json</span>，不含公司映射表）。程序已内置默认值，仅在迁移或套用他人配置时需要导入。</div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-block">
           <div class="row">
-            <input type="text" id="patternsPath" class="mono" placeholder="规则包路径">
-            <button class="btn" onclick="choosePatterns()">导入规则包</button>
-            <button class="btn btn-primary" onclick="savePatterns()">保存规则包</button>
+            <input type="text" id="patternsPath" class="mono" placeholder="规则配置文件路径">
+            <button class="btn" onclick="choosePatterns()">从文件导入</button>
+            <button class="btn btn-ghost" onclick="resetBuiltinPatterns()">恢复内置默认</button>
+            <button class="btn btn-primary" onclick="savePatterns()">保存配置</button>
           </div>
-          <div class="setting-note" id="patternsHint">正在加载规则包…</div>
+          <div class="setting-note" id="patternsHint">正在加载规则配置…</div>
         </div>
       </div>
     </section>
@@ -1614,8 +1615,8 @@
           </svg>
         </div>
         <div>
-          <div class="section-title">占位符与忽略词</div>
-          <div class="section-desc">配置代号生成格式、人名前缀、尾号后缀模板，以及全局忽略词列表。</div>
+          <div class="section-title">占位符与长期忽略词</div>
+          <div class="section-desc">配置代号生成格式、人名前缀、尾号后缀模板，以及保存到本地的长期全局忽略词。</div>
         </div>
       </div>
 
@@ -1650,10 +1651,10 @@
 
         <div class="card-block">
           <div class="field-group">
-            <label>全局忽略词（逗号或换行分隔）</label>
+            <label>长期全局忽略词（逗号或换行分隔）</label>
             <textarea id="patternsIgnore" rows="2" placeholder="命中这些词时不替换（逗号或换行分隔）" oninput="updateWordCount('patternsIgnore','patternsIgnoreCount')"></textarea>
             <div class="field-meta">
-              <span>对所有规则包识别项生效</span>
+              <span>保存配置后每次脱敏自动生效，跳过替换并保持原文</span>
               <span id="patternsIgnoreCount">已填 0 项</span>
             </div>
           </div>
@@ -1672,7 +1673,7 @@
         </div>
         <div>
           <div class="section-title">识别规则</div>
-          <div class="section-desc">使用关键词或正则表达式匹配敏感内容，支持优先级、校验器与上下文词约束。</div>
+          <div class="section-desc">使用关键词或正则表达式匹配敏感内容，支持按保密等级（一级/二级/三级）分别启用，以及优先级、校验器与上下文词约束。</div>
         </div>
       </div>
 
@@ -1689,25 +1690,26 @@
             <table id="patternTable">
               <thead>
                 <tr>
-                  <th style="width:56px">启用</th>
+                  <th style="width:54px">启用</th>
                   <th style="width:92px">ID</th>
-                  <th style="width:106px">名称</th>
-                  <th style="width:72px">类型</th>
+                  <th style="width:104px">名称</th>
+                  <th style="width:68px">类型</th>
                   <th>匹配内容</th>
-                  <th style="width:86px">动作</th>
-                  <th style="width:76px">可逆</th>
-                  <th style="width:68px">优先级</th>
+                  <th style="width:82px">生效等级</th>
+                  <th style="width:80px">动作</th>
+                  <th style="width:68px">可逆</th>
+                  <th style="width:60px">优先级</th>
                 </tr>
               </thead>
               <tbody id="patternBody"></tbody>
             </table>
           </div>
-          <div class="setting-note">双击规则行可编辑完整配置（前缀、校验器、上下文词、捕获组、保留前后缀等）。</div>
+          <div class="setting-note">双击规则行可编辑完整配置（生效保密等级、前缀、校验器、上下文词、捕获组、保留前后缀等）；修改后需点「保存配置」才会写入磁盘。</div>
         </div>
       </div>
     </section>
 
-    <!-- 人名识别配置 -->
+    <!-- 人名识别词库 -->
     <section class="section-row">
       <div class="section-meta">
         <div class="section-icon">
@@ -1717,25 +1719,15 @@
           </svg>
         </div>
         <div>
-          <div class="section-title">人名识别配置</div>
-          <div class="section-desc">维护离线中文姓名识别使用的姓氏表与非人名排除词典，降低业务词汇误报。</div>
+          <div class="section-title">人名识别词库</div>
+          <div class="section-desc">维护离线中文姓名识别使用的姓氏表与非人名排除词典，降低业务词汇误报。是否启用人名识别请在「批量脱敏」页面控制。</div>
         </div>
       </div>
 
       <div class="card">
-        <div class="setting-row">
-          <div class="setting-info">
-            <div class="setting-label">启用离线中文人名识别</div>
-            <div class="setting-desc">关闭后，所有保密等级均不再执行自动人名扫描。</div>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="nerEnabled">
-            <span class="switch-track"></span>
-          </label>
-        </div>
         <div class="card-block">
           <div class="field-group" style="margin-bottom:12px">
-            <label>非人名排除词（逗号或换行分隔）</label>
+            <label>长期非人名排除词（逗号或换行分隔）</label>
             <textarea id="nerNonNames" rows="3" placeholder="非人名词（逗号或换行分隔）"></textarea>
           </div>
           <div class="form-grid-2">
@@ -1765,16 +1757,23 @@
         </div>
         <div>
           <div class="section-title">试一试</div>
-          <div class="section-desc">粘贴一段示例文本，按当前映射表与草稿规则测试命中与替换结果，不会保存任何内容。</div>
+          <div class="section-desc">粘贴一段示例文本，任选保密等级测试当前映射表与草稿规则的命中和替换结果，不会保存任何内容。</div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-block">
-          <textarea id="sandboxText" rows="3" placeholder="输入一段文本，测试当前映射表 + 规则包的命中与替换结果"></textarea>
+          <textarea id="sandboxText" rows="3" placeholder="输入一段文本，测试当前映射表 + 高级规则的命中与替换结果"></textarea>
           <div class="row-between" style="margin-top:10px">
-            <button class="btn btn-primary btn-sm" onclick="runSandbox()">运行测试</button>
-            <span class="muted" id="sandboxHint">按当前保密等级与草稿规则执行</span>
+            <div class="row">
+              <select id="sandboxLevel" class="select-sm" style="width:auto">
+                <option value="1">按一级保密测试</option>
+                <option value="2" selected>按二级保密测试</option>
+                <option value="3">按三级保密测试</option>
+              </select>
+              <button class="btn btn-primary btn-sm" onclick="runSandbox()">运行测试</button>
+            </div>
+            <span class="muted" id="sandboxHint">按所选保密等级与草稿规则执行</span>
           </div>
           <div class="scroll" style="max-height:140px;margin-top:12px">
             <table id="sandboxTable">
@@ -1793,8 +1792,8 @@
     </section>
 
     <div class="page-footer-bar">
-      <button class="btn btn-ghost" onclick="loadPatterns()">还原已保存配置</button>
-      <button class="btn btn-primary" onclick="savePatterns()">保存规则包</button>
+      <button class="btn btn-ghost" onclick="loadPatterns()">撤销未保存修改</button>
+      <button class="btn btn-primary" onclick="savePatterns()">保存配置</button>
     </div>
   </div><!-- /viewPatterns -->
 
@@ -2064,6 +2063,7 @@ if (window.__TAURI__ && !window.pywebview) {
       start_restore: (keyPath, inputPath, outputDir) =>
         invoke('start_restore', { keyPath, inputPath, outputDir }),
       get_patterns: () => invoke('get_patterns'),
+      reset_builtin_patterns: () => invoke('reset_builtin_patterns'),
       save_patterns: (path, configJson) => invoke('save_patterns', { path, configJson }),
       load_patterns_file: (path) => invoke('load_patterns_file', { path }),
       scan_input: (inputPath, options) => invoke('scan_input', { inputPath, options }),
@@ -2103,8 +2103,8 @@ const VIEW_META = {
     subtitle: '纯本地离线处理文档中的机构、账号、人名与证件信息，保留原格式且不覆盖源文件。',
   },
   patterns: {
-    title: '通用规则',
-    subtitle: '自定义占位符模板、识别规则与离线中文人名词库，并用示例文本即时预览脱敏结果。',
+    title: '高级规则配置',
+    subtitle: '程序已内置默认识别规则，日常使用无需修改；仅在需要自定义正则、占位符格式或人名词库时调整。',
   },
   restore: {
     title: '一键还原',
@@ -2203,6 +2203,8 @@ function selectLevel(lv) {
   });
   document.getElementById('nerBox').style.display = (lv === 1 || lv === 2) ? '' : 'none';
   document.getElementById('level1Box').style.display = lv === 1 ? '' : 'none';
+  const sbSel = document.getElementById('sandboxLevel');
+  if (sbSel) sbSel.value = String(lv);
   if (lv === 1) {
     const inp = document.getElementById('inputPath').value;
     if (inp && inp.toLowerCase().endsWith('.xlsx')) loadXlsxColumns();
@@ -2300,7 +2302,7 @@ async function loadRules(silent) {
   const res = await pywebview.api.load_rules(path);
   const hint = document.getElementById('rulesHint');
   if (res && res.error) {
-    hint.textContent = silent ? '未找到映射配置（可点击「展开编辑」录入，或「导入/更换」已有文件）' : '加载失败：' + res.error;
+    hint.textContent = silent ? '未找到映射配置（可点击「展开编辑」录入，或「导入映射表」选择已有文件）' : '加载失败：' + res.error;
     if (!silent) showToast('加载失败: ' + res.error, 'err');
     return;
   }
@@ -2488,27 +2490,80 @@ async function scanInput() {
     + '。取消勾选的项目将保持原样不脱敏。';
 }
 
-// ---- 通用规则包 ----
+// ---- 高级规则配置 ----
+const BUILTIN_RULE_IDS = new Set(['id_card', 'bank_card', 'phone', 'email']);
 let patternsCfg = null;
 let patternsPath = '';
 let patternsLoaded = false;
 let patternsSelected = -1;
 let patternEditIndex = -1;
 
+function formatPatternsHint(res, path) {
+  if (res && res.builtin) {
+    return '当前使用内置默认规则（日常可直接使用；保存后将写入 ' + path + '）';
+  }
+  if (res && res.is_external) {
+    return '已加载外部配置文件：' + path + '（重启后自动沿用）';
+  }
+  return '已加载本地配置：' + path;
+}
+
+function syncBuiltinsFromPatterns() {
+  if (!patternsCfg || !Array.isArray(patternsCfg.rules)) return;
+  const byId = new Map(patternsCfg.rules.map(r => [r.id, r]));
+  document.querySelectorAll('.l1-builtin').forEach(el => {
+    const r = byId.get(el.value);
+    if (r) el.checked = !!r.enabled;
+  });
+}
+
+function onBuiltinToggle(id, checked) {
+  if (!patternsCfg || !Array.isArray(patternsCfg.rules)) return;
+  const r = patternsCfg.rules.find(item => item.id === id);
+  if (r) {
+    r.enabled = checked;
+    renderPatternTable();
+  }
+}
+
+function formatRuleLevels(levels) {
+  if (!Array.isArray(levels) || !levels.length) return '全部';
+  const uniq = Array.from(new Set(levels.map(n => parseInt(n, 10)).filter(n => n >= 1 && n <= 3))).sort();
+  if (!uniq.length || uniq.length === 3) return '全部';
+  const names = { 1: '一', 2: '二', 3: '三' };
+  return uniq.map(n => names[n]).join('/') + '级';
+}
+
 async function loadPatterns(silent) {
   const res = await pywebview.api.get_patterns();
-  if (!res || res.error) { document.getElementById('patternsHint').textContent = '加载规则包失败'; return; }
+  if (!res || res.error) { document.getElementById('patternsHint').textContent = '加载规则配置失败'; return; }
+  patternsCfg = res.config;
+  patternsPath = res.path || '';
+  patternsLoaded = true;
+  patternsSelected = -1;
+  document.getElementById('patternsPath').value = patternsPath;
+  document.getElementById('patternsHint').textContent = formatPatternsHint(res, patternsPath);
+  renderPatternsForm();
+  renderPatternTable();
+  syncBuiltinsFromPatterns();
+  if (!silent) showToast('已撤销未保存修改');
+}
+
+async function resetBuiltinPatterns() {
+  if (!confirm('确定恢复为程序内置的默认规则、占位符与人名词库？')) return;
+  const res = await pywebview.api.reset_builtin_patterns();
+  if (!res || res.error) { showToast('恢复失败: ' + ((res && res.error) || '未知错误'), 'err'); return; }
   patternsCfg = res.config;
   patternsPath = res.path || '';
   patternsLoaded = true;
   patternsSelected = -1;
   document.getElementById('patternsPath').value = patternsPath;
   document.getElementById('patternsHint').textContent =
-    (res.builtin ? '当前使用内置默认规则包（保存后将写入 ' : '已加载：') + patternsPath +
-    (res.builtin ? '）' : '');
+    '已恢复内置默认规则（点击「保存配置」可覆盖 ' + patternsPath + '）';
   renderPatternsForm();
   renderPatternTable();
-  if (!silent) showToast('已还原规则包配置');
+  syncBuiltinsFromPatterns();
+  showToast('已恢复内置默认规则', 'ok');
 }
 
 function updatePhPreview() {
@@ -2537,7 +2592,6 @@ function renderPatternsForm() {
   document.getElementById('patternsIgnore').value = (patternsCfg.ignore_words || []).join('，');
   updateWordCount('patternsIgnore', 'patternsIgnoreCount');
   const ner = patternsCfg.ner || {};
-  document.getElementById('nerEnabled').checked = !!ner.enabled;
   document.getElementById('nerNonNames').value = (ner.non_name_words || []).join('，');
   document.getElementById('nerSurnames').value = ner.surnames || '';
   document.getElementById('nerCompounds').value = (ner.compound_surnames || []).join('，');
@@ -2559,7 +2613,7 @@ function renderPatternTable() {
   body.innerHTML = '';
   const list = patternsCfg.rules || [];
   if (!list.length) {
-    body.innerHTML = '<tr class="empty-row"><td colspan="8">暂无识别规则</td></tr>';
+    body.innerHTML = '<tr class="empty-row"><td colspan="9">暂无识别规则</td></tr>';
     return;
   }
   list.forEach((r, i) => {
@@ -2572,11 +2626,13 @@ function renderPatternTable() {
     tr.ondblclick = () => editPatternRule(i);
     const aType = getActionType(r.action);
     const revText = r.action && r.action.reversible ? '可逆' : (aType === 'code' ? '不可逆' : '—');
+    const lvText = formatRuleLevels(r.levels);
     tr.innerHTML = `<td onclick="event.stopPropagation()"><label class="switch switch-sm"><input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleRuleEnabled(${i}, this.checked)"><span class="switch-track"></span></label></td>`
       + `<td class="mono">${escapeHtml(r.id || '')}</td>`
       + `<td title="${escapeHtml(r.label || '')}">${escapeHtml(r.label || '')}</td>`
       + `<td><span class="badge">${r.kind === 'literal' ? '关键词' : '正则'}</span></td>`
       + `<td class="mono" title="${escapeHtml(r.pattern || '')}">${escapeHtml(r.pattern || '')}</td>`
+      + `<td><span class="badge">${escapeHtml(lvText)}</span></td>`
       + `<td><span class="badge ${aType === 'code' ? 'accent' : ''}">${escapeHtml(actionLabel(r.action))}</span></td>`
       + `<td>${revText}</td>`
       + `<td class="mono">${r.priority ?? 100}</td>`;
@@ -2587,6 +2643,7 @@ function renderPatternTable() {
 function toggleRuleEnabled(i, checked) {
   patternsCfg.rules[i].enabled = checked;
   renderPatternTable();
+  syncBuiltinsFromPatterns();
 }
 
 function addPatternRule(kind) {
@@ -2601,7 +2658,7 @@ function addPatternRule(kind) {
     capture_group: null,
     prefix: '字段_',
     enabled: true,
-    levels: [1],
+    levels: [1, 2],
     case_sensitive: false,
     whole_word: false,
     validators: [],
@@ -2620,6 +2677,7 @@ function delPatternRule() {
   patternsCfg.rules.splice(patternsSelected, 1);
   patternsSelected = -1;
   renderPatternTable();
+  syncBuiltinsFromPatterns();
 }
 
 function editPatternRule(i) {
@@ -2627,6 +2685,8 @@ function editPatternRule(i) {
   const r = patternsCfg.rules[i];
   const a = r.action || {};
   const aType = getActionType(a);
+  const lvArr = Array.isArray(r.levels) && r.levels.length ? r.levels : [1, 2, 3];
+  const hasLv = (n) => lvArr.includes(n);
   document.getElementById('patternModalTitle').textContent = '编辑规则 · ' + (r.label || r.id || '');
   const box = document.getElementById('patternModalFields');
   box.innerHTML = `
@@ -2661,6 +2721,14 @@ function editPatternRule(i) {
       <label>匹配内容</label>
       <input type="text" class="mono" id="pf_pattern" value="${escapeHtml(String(r.pattern || ''))}">
     </div>
+    <div class="field-group">
+      <label>生效保密等级</label>
+      <div class="row" style="gap:16px;padding:4px 0">
+        <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv1" ${hasLv(1) ? 'checked' : ''}>一级保密</label>
+        <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv2" ${hasLv(2) ? 'checked' : ''}>二级保密</label>
+        <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv3" ${hasLv(3) ? 'checked' : ''}>三级保密</label>
+      </div>
+    </div>
     <div class="form-grid-3">
       <div class="field-group">
         <label>替换动作</label>
@@ -2676,7 +2744,7 @@ function editPatternRule(i) {
         <input type="text" id="pf_prefix" value="${escapeHtml(String(r.prefix || ''))}">
       </div>
       <div class="field-group">
-        <label>是否可逆</label>
+        <label>是否可逆（仅一级导出钥匙）</label>
         <select id="pf_reversible">
           <option value="true" ${a.reversible ? 'selected' : ''}>可逆（写入还原钥匙）</option>
           <option value="false" ${!a.reversible ? 'selected' : ''}>不可逆</option>
@@ -2716,9 +2784,12 @@ function editPatternRule(i) {
 function closePatternModal() { document.getElementById('patternModal').classList.remove('show'); }
 function submitPatternModal() {
   const val = k => document.getElementById('pf_' + k).value.trim();
+  const levels = [1, 2, 3].filter(n => document.getElementById('pf_lv' + n)?.checked);
+  if (!levels.length) { showToast('请至少勾选一个生效保密等级', 'err'); return; }
   const r = patternsCfg.rules[patternEditIndex];
   r.id = val('id'); r.label = val('label'); r.kind = val('kind') || 'regex';
   r.pattern = val('pattern'); r.prefix = val('prefix');
+  r.levels = levels;
   r.priority = parseInt(val('priority'), 10) || 100;
   const cg = val('capture_group');
   r.capture_group = cg === '' ? null : parseInt(cg, 10);
@@ -2734,6 +2805,7 @@ function submitPatternModal() {
   };
   closePatternModal();
   renderPatternTable();
+  syncBuiltinsFromPatterns();
 }
 
 function syncPatternsForm() {
@@ -2748,7 +2820,7 @@ function syncPatternsForm() {
   patternsCfg.ignore_words = document.getElementById('patternsIgnore').value
     .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
   patternsCfg.ner = patternsCfg.ner || {};
-  patternsCfg.ner.enabled = document.getElementById('nerEnabled').checked;
+  patternsCfg.ner.enabled = true;
   patternsCfg.ner.non_name_words = document.getElementById('nerNonNames').value
     .split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
   patternsCfg.ner.surnames = document.getElementById('nerSurnames').value.trim();
@@ -2761,8 +2833,10 @@ async function savePatterns() {
   const path = document.getElementById('patternsPath').value.trim() || patternsPath;
   const res = await pywebview.api.save_patterns(path, JSON.stringify(patternsCfg));
   if (res && res.ok) {
-    document.getElementById('patternsHint').textContent = '已保存：' + res.path;
-    showToast('规则包已保存: ' + res.path, 'ok');
+    patternsPath = res.path || path;
+    document.getElementById('patternsPath').value = patternsPath;
+    document.getElementById('patternsHint').textContent = '已保存配置：' + patternsPath;
+    showToast('高级规则配置已保存', 'ok');
   } else {
     showToast('保存失败: ' + ((res && res.error) || '未知错误'), 'err');
   }
@@ -2772,41 +2846,48 @@ async function choosePatterns() {
   const p = await pywebview.api.pick_open_json();
   if (!p) return;
   const res = await pywebview.api.load_patterns_file(p);
-  if (res && res.error) { showToast('加载规则包失败: ' + res.error, 'err'); return; }
+  if (res && res.error) { showToast('导入失败: ' + res.error, 'err'); return; }
   patternsCfg = res.config;
   patternsPath = p;
   patternsLoaded = true;
   patternsSelected = -1;
   document.getElementById('patternsPath').value = p;
-  document.getElementById('patternsHint').textContent = '已加载：' + p;
+  document.getElementById('patternsHint').textContent = formatPatternsHint(res, p);
   renderPatternsForm();
   renderPatternTable();
-  showToast('已导入规则包', 'ok');
+  syncBuiltinsFromPatterns();
+  showToast('已导入高级规则配置', 'ok');
 }
 
 async function runSandbox() {
   syncPatternsForm();
   const text = document.getElementById('sandboxText').value;
-  const res = await pywebview.api.test_patterns(text, collectDesensitizeOptions(), JSON.stringify(patternsCfg));
+  const opts = collectDesensitizeOptions();
+  const lvEl = document.getElementById('sandboxLevel');
+  const testLv = lvEl ? (parseInt(lvEl.value, 10) || currentLevel) : currentLevel;
+  opts.level = testLv;
+  const res = await pywebview.api.test_patterns(text, opts, JSON.stringify(patternsCfg));
   if (res && res.error) { document.getElementById('sandboxHint').textContent = '测试失败: ' + res.error; return; }
   const hits = res.hits || [];
-  document.getElementById('sandboxHint').textContent = `命中 ${hits.length} 项`;
+  const lvName = { 1: '一级保密', 2: '二级保密', 3: '三级保密' }[testLv] || '';
+  document.getElementById('sandboxHint').textContent = `${lvName} · 命中 ${hits.length} 项`;
   document.getElementById('sandboxHits').innerHTML = hits.length
     ? hits.map(h => `<tr><td><span class="badge accent">${escapeHtml(h.label || '')}</span></td><td class="mono">${escapeHtml(h.value || '')}</td></tr>`).join('')
     : '<tr class="empty-row"><td colspan="2">未命中任何敏感规则</td></tr>';
   document.getElementById('sandboxOutput').value = res.output || '';
 }
 
-// 规则包中是否有启用的一级自定义规则/关键词（内置四项由界面开关控制）
-function hasCustomPatternRules() {
+// 检查高级规则配置中是否有在指定等级启用的规则（一级时内置四项由界面开关控制）
+function hasPatternRulesForLevel(level) {
   if (!patternsCfg) return false;
-  const builtinIds = new Set(['id_card', 'bank_card', 'phone', 'email']);
   const rules = patternsCfg.rules || [];
-  const customRule = rules.some(r =>
-    r.enabled && !builtinIds.has(r.id)
-    && (!Array.isArray(r.levels) || !r.levels.length || r.levels.includes(1)));
-  const customWords = Array.isArray(patternsCfg.custom_words) && patternsCfg.custom_words.length > 0;
-  return customRule || customWords;
+  const hasRule = rules.some(r => {
+    if (!r.enabled) return false;
+    if (level === 1 && BUILTIN_RULE_IDS.has(r.id)) return false;
+    return !Array.isArray(r.levels) || !r.levels.length || r.levels.includes(level);
+  });
+  const customWords = level === 1 && Array.isArray(patternsCfg.custom_words) && patternsCfg.custom_words.length > 0;
+  return hasRule || customWords;
 }
 
 // ---- 执行批量脱敏 ----
@@ -2826,14 +2907,14 @@ async function startDesensitize() {
   }
   const opts = collectDesensitizeOptions();
   const total = tables.rows.length + tables.banks.length + tables.others.length;
-  if (opts.level === 3 && !tables.rows.length) {
-    showToast('三级保密需要至少一条公司映射规则，请先导入映射表', 'err'); return;
+  if (opts.level === 3 && !tables.rows.length && !hasPatternRulesForLevel(3)) {
+    showToast('三级保密需要至少一条公司映射规则或三级自定义规则，请先配置', 'err'); return;
   }
-  if (opts.level === 2 && !total && !opts.enable_ner) {
-    showToast('请先加载映射配置或开启自动人名识别', 'err'); return;
+  if (opts.level === 2 && !total && !opts.enable_ner && !hasPatternRulesForLevel(2)) {
+    showToast('请先导入公司映射表、开启自动人名识别或启用二级识别规则', 'err'); return;
   }
   if (opts.level === 1 && !total && !opts.enable_ner
-      && !opts.builtins.length && !opts.custom_fields.length && !hasCustomPatternRules()) {
+      && !opts.builtins.length && !opts.custom_fields.length && !hasPatternRulesForLevel(1)) {
     showToast('当前没有可用的脱敏规则：请导入映射表、开启内置规则或添加自定义关键词', 'err'); return;
   }
   document.getElementById('runBtn').disabled = true;

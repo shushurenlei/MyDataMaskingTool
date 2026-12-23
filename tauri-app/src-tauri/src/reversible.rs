@@ -156,33 +156,35 @@ impl SensitiveMasker {
                 continue;
             }
             if let Some(ref set) = enabled_set {
-                if builtin_ids.contains(r.id.as_str()) && !set.contains(&r.id) {
+                if level == 1 && builtin_ids.contains(r.id.as_str()) && !set.contains(&r.id) {
                     continue;
                 }
             }
             rules.push(r.clone());
         }
-        for kw in cfg.custom_words.iter().chain(custom_fields.iter()) {
-            let trimmed = kw.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            rules.push(PatternRule {
-                id: format!("custom_{}", trimmed),
-                label: "自定义敏感词".to_string(),
-                kind: "literal".to_string(),
-                pattern: trimmed.to_string(),
-                prefix: cfg.placeholder.default_prefix.clone(),
-                levels: vec![1],
-                enabled: true,
-                priority: 200,
-                action: Action {
-                    kind: "code".to_string(),
-                    reversible: true,
+        if level == 1 {
+            for kw in cfg.custom_words.iter().chain(custom_fields.iter()) {
+                let trimmed = kw.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                rules.push(PatternRule {
+                    id: format!("custom_{}", trimmed),
+                    label: "自定义敏感词".to_string(),
+                    kind: "literal".to_string(),
+                    pattern: trimmed.to_string(),
+                    prefix: cfg.placeholder.default_prefix.clone(),
+                    levels: vec![1],
+                    enabled: true,
+                    priority: 200,
+                    action: Action {
+                        kind: "code".to_string(),
+                        reversible: true,
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
-                ..Default::default()
-            });
+                });
+            }
         }
         // 优先级高的先参与“同起点更长优先”排序
         let mut specs: Vec<CompiledSpec> = rules.iter().filter_map(compile_rule).collect();
@@ -201,6 +203,10 @@ impl SensitiveMasker {
                 seqs: HashMap::new(),
             }),
         }
+    }
+
+    pub fn has_rules(&self) -> bool {
+        !self.specs.is_empty()
     }
 
     fn assign_code(&self, value: &str, prefix: &str, reversible: bool) -> (String, usize) {

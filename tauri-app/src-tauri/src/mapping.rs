@@ -71,6 +71,33 @@ pub fn load_config(path: &Path) -> Result<ConfigData, String> {
     let raw = fs::read_to_string(path).map_err(|e| format!("读取配置失败: {}", e))?;
     let val: serde_json::Value =
         serde_json::from_str(&raw).map_err(|e| format!("JSON 格式错误: {}", e))?;
+    if !val.is_object() {
+        return Err("映射表格式无效：根节点必须是 JSON 对象".to_string());
+    }
+    if val.get("key_map").is_some()
+        || val.get("type").and_then(|v| v.as_str()) == Some("desensitize_restore_key")
+    {
+        return Err("该文件是「还原钥匙」，请在「一键还原」页面选择".to_string());
+    }
+    let has_mapping_tables =
+        val.get("rows").is_some() || val.get("banks").is_some() || val.get("others").is_some();
+    let looks_like_patterns = val.get("placeholder").is_some()
+        || val.get("ner").is_some()
+        || val
+            .get("rules")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                !arr.is_empty()
+                    && arr
+                        .iter()
+                        .all(|it| it.get("pattern").is_some() && it.get("alias").is_none())
+            })
+            .unwrap_or(false);
+    if !has_mapping_tables && looks_like_patterns {
+        return Err(
+            "该文件是「高级规则配置 (patterns.json)」，请在「高级规则」页面导入".to_string(),
+        );
+    }
 
     let mut tables = Tables::default();
     if let Some(arr) = val.get("rows") {

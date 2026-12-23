@@ -229,8 +229,43 @@ pub fn load_patterns(path: Option<&Path>) -> PatternConfig {
 }
 
 pub fn load_patterns_strict(path: &Path) -> Result<PatternConfig, String> {
-    let raw = fs::read_to_string(path).map_err(|e| format!("读取规则包失败: {}", e))?;
-    serde_json::from_str(&raw).map_err(|e| format!("规则包 JSON 格式错误: {}", e))
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取规则配置失败: {}", e))?;
+    let val: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("规则配置 JSON 格式错误: {}", e))?;
+    if !val.is_object() {
+        return Err("规则配置格式无效：根节点必须是 JSON 对象".to_string());
+    }
+    if val.get("key_map").is_some()
+        || val.get("type").and_then(|v| v.as_str()) == Some("desensitize_restore_key")
+    {
+        return Err("该文件是「还原钥匙」，请在「一键还原」页面选择".to_string());
+    }
+    let looks_like_mapping = val.get("rows").is_some()
+        || val.get("banks").is_some()
+        || val.get("others").is_some()
+        || val.get("pan_alias_code").is_some()
+        || val
+            .get("rules")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                !arr.is_empty()
+                    && arr
+                        .iter()
+                        .all(|it| it.get("alias").is_some() && it.get("pattern").is_none())
+            })
+            .unwrap_or(false);
+    if looks_like_mapping {
+        return Err(
+            "该文件是「公司映射表 (rules.json)」，请在「批量脱敏 → 公司映射表」中导入".to_string(),
+        );
+    }
+    let has_known_key = ["rules", "placeholder", "ner", "ignore_words", "custom_words"]
+        .iter()
+        .any(|k| val.get(*k).is_some());
+    if !has_known_key {
+        return Err("该文件不是有效的规则配置文件（缺少 rules / placeholder / ner 等字段）".to_string());
+    }
+    serde_json::from_value(val).map_err(|e| format!("规则配置 JSON 格式错误: {}", e))
 }
 
 pub fn save_patterns(path: &Path, cfg: &PatternConfig) -> Result<(), String> {

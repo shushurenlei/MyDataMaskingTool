@@ -406,3 +406,73 @@ fn test_pptx_processor_and_metadata() {
     assert!(!core.contains("张三"), "metadata leaked: {}", core);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_cross_import_guards_and_level_scoped_rules() {
+    use desensitize_tool_lib::mapping::load_config;
+    use desensitize_tool_lib::rules::{
+        builtin_patterns, load_patterns_strict, save_patterns, Action, PatternRule,
+    };
+
+    let dir = temp_dir("cross_import_and_levels");
+
+    // 1. 互导防呆校验：patterns.json 不能当 rules.json 导入，rules.json / 还原钥匙不能当 patterns.json 导入
+    let pat_file = dir.join("patterns.json");
+    save_patterns(&pat_file, &builtin_patterns()).unwrap();
+    let err_pat_as_rules = load_config(&pat_file).unwrap_err();
+    assert!(err_pat_as_rules.contains("高级规则配置"), "got: {}", err_pat_as_rules);
+
+    let rules_file = dir.join("rules.json");
+    fs::write(
+        &rules_file,
+        r#"{"rows":[{"full":"甲辰科技","code":"A-深"}],"rules":[{"alias":"甲辰科技","code":"A-深"}]}"#,
+    )
+    .unwrap();
+    let err_rules_as_pat = load_patterns_strict(&rules_file).unwrap_err();
+    assert!(err_rules_as_pat.contains("公司映射表"), "got: {}", err_rules_as_pat);
+
+    let key_file = dir.join("key.json");
+    let mut km = HashMap::new();
+    km.insert("账号_001".to_string(), "6222021234567890123".to_string());
+    save_key_file(&key_file, &km, "test").unwrap();
+    let err_key_as_rules = load_config(&key_file).unwrap_err();
+    assert!(err_key_as_rules.contains("还原钥匙"), "got: {}", err_key_as_rules);
+    let err_key_as_pat = load_patterns_strict(&key_file).unwrap_err();
+    assert!(err_key_as_pat.contains("还原钥匙"), "got: {}", err_key_as_pat);
+
+    // 2. 保密等级作用域：默认内置四项仅在一级生效；自定义 [1, 2] 规则在二级生效但不在三级生效
+    let mut cfg = builtin_patterns();
+    let sm_l2_default = SensitiveMasker::from_patterns(&cfg, 2, None, vec![], vec![]);
+    assert!(!sm_l2_default.has_rules(), "默认内置规则不应在二级生效");
+
+    cfg.rules.push(PatternRule {
+        id: "proj_code".into(),
+        label: "项目编号".into(),
+        kind: "regex".into(),
+        pattern: r"PRJ-\d{4}".into(),
+        prefix: "项目_".into(),
+        levels: vec![1, 2],
+        priority: 150,
+        action: Action {
+            kind: "code".into(),
+            reversible: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let sm_l2 = SensitiveMasker::from_patterns(&cfg, 2, None, vec![], vec!["PRJ-0000".into()]);
+    assert!(sm_l2.has_rules());
+    let out_l2 = sm_l2.apply_with_fallback::<fn(&str) -> String>(
+        "项目PRJ-1024 豁免PRJ-0000 手机13812345678",
+        None,
+    );
+    assert!(out_l2.contains("项目_001"), "got: {}", out_l2);
+    assert!(!out_l2.contains("PRJ-1024"), "got: {}", out_l2);
+    assert!(out_l2.contains("PRJ-0000"), "ignored token should stay: {}", out_l2);
+    assert!(out_l2.contains("13812345678"), "L1 builtin phone should not hit on L2: {}", out_l2);
+
+    let sm_l3 = SensitiveMasker::from_patterns(&cfg, 3, None, vec![], vec![]);
+    assert!(!sm_l3.has_rules(), "levels=[1,2] 规则不应在三级生效");
+
+    let _ = fs::remove_dir_all(&dir);
+}

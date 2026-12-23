@@ -15,7 +15,10 @@ use mapping::{load_config, rules_for_level, save_config as save_cfg_file, Tables
 use ner::NameMasker;
 use processors::xlsx::inspect_xlsx_headers;
 use reversible::{build_restore_engine, load_key_file, save_key_file, SensitiveMasker};
-use rules::{load_patterns, load_patterns_strict, save_patterns as save_patterns_file, PatternConfig};
+use rules::{
+    builtin_patterns, load_patterns, load_patterns_strict, save_patterns as save_patterns_file,
+    PatternConfig,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -95,25 +98,49 @@ fn last_config_file() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".desensitize").join("last.json"))
 }
 
-fn load_last_rules_path() -> Option<String> {
+fn load_last_field(key: &str) -> Option<String> {
     let p = last_config_file()?;
     let raw = fs::read_to_string(p).ok()?;
     let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    val.get("rules_path")
+    val.get(key)
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
 }
 
-fn save_last_rules_path(path: &str) {
+fn save_last_field(key: &str, value: &str) {
     if let Some(p) = last_config_file() {
         if let Some(parent) = p.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let _ = fs::write(
-            p,
-            serde_json::json!({ "rules_path": path }).to_string(),
-        );
+        let mut obj = fs::read_to_string(&p)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        if value.is_empty() {
+            obj.remove(key);
+        } else {
+            obj.insert(key.to_string(), serde_json::Value::String(value.to_string()));
+        }
+        let _ = fs::write(p, serde_json::Value::Object(obj).to_string());
     }
+}
+
+fn load_last_rules_path() -> Option<String> {
+    load_last_field("rules_path")
+}
+
+fn save_last_rules_path(path: &str) {
+    save_last_field("rules_path", path);
+}
+
+fn load_last_patterns_path() -> Option<String> {
+    load_last_field("patterns_path")
+}
+
+fn save_last_patterns_path(path: &str) {
+    save_last_field("patterns_path", path);
 }
 
 fn save_log_csv(logger: &Logger, stamp: &str) -> String {
@@ -205,18 +232,42 @@ fn load_rules(path: String, state: State<'_, AppState>) -> serde_json::Value {
 
 #[tauri::command]
 fn get_patterns(state: State<'_, AppState>) -> serde_json::Value {
-    let path = default_patterns_path();
+    let default_path = default_patterns_path();
     let path_str = state.patterns_path.lock().unwrap().clone();
-    let current = if path_str.is_empty() || path_str == path.to_string_lossy() {
-        load_patterns(Some(&path))
+    let active_path = if path_str.is_empty() {
+        default_path.clone()
     } else {
-        load_patterns(Some(Path::new(&path_str)))
+        PathBuf::from(&path_str)
+    };
+    let exists = active_path.is_file();
+    let current = if exists {
+        load_patterns(Some(&active_path))
+    } else {
+        load_patterns(Some(&default_path))
     };
     *state.patterns.lock().unwrap() = current.clone();
+    let effective_path = if exists { active_path } else { default_path.clone() };
+    let effective_exists = effective_path.is_file();
     serde_json::json!({
         "config": current,
-        "path": if path.exists() { path.to_string_lossy().into_owned() } else { path.to_string_lossy().into_owned() },
-        "builtin": !path.exists(),
+        "path": effective_path.to_string_lossy().into_owned(),
+        "builtin": !effective_exists,
+        "is_external": effective_exists && effective_path != default_path,
+    })
+}
+
+#[tauri::command]
+fn reset_builtin_patterns(state: State<'_, AppState>) -> serde_json::Value {
+    let default_path = default_patterns_path();
+    let cfg = builtin_patterns();
+    *state.patterns.lock().unwrap() = cfg.clone();
+    *state.patterns_path.lock().unwrap() = default_path.to_string_lossy().into_owned();
+    save_last_patterns_path("");
+    serde_json::json!({
+        "config": cfg,
+        "path": default_path.to_string_lossy().into_owned(),
+        "builtin": true,
+        "is_external": false,
     })
 }
 
@@ -224,7 +275,7 @@ fn get_patterns(state: State<'_, AppState>) -> serde_json::Value {
 fn save_patterns(path: String, config_json: String, state: State<'_, AppState>) -> serde_json::Value {
     let cfg: PatternConfig = match serde_json::from_str(&config_json) {
         Ok(c) => c,
-        Err(e) => return serde_json::json!({ "error": format!("规则包格式错误: {}", e) }),
+        Err(e) => return serde_json::json!({ "error": format!("规则配置格式错误: {}", e) }),
     };
     let target = if path.trim().is_empty() {
         default_patterns_path()
@@ -233,9 +284,11 @@ fn save_patterns(path: String, config_json: String, state: State<'_, AppState>) 
     };
     match save_patterns_file(&target, &cfg) {
         Ok(()) => {
+            let target_str = target.to_string_lossy().into_owned();
             *state.patterns.lock().unwrap() = cfg;
-            *state.patterns_path.lock().unwrap() = target.to_string_lossy().into_owned();
-            serde_json::json!({ "ok": true, "path": target.to_string_lossy() })
+            *state.patterns_path.lock().unwrap() = target_str.clone();
+            save_last_patterns_path(&target_str);
+            serde_json::json!({ "ok": true, "path": target_str })
         }
         Err(e) => serde_json::json!({ "error": e }),
     }
@@ -248,7 +301,13 @@ fn load_patterns_file(path: String, state: State<'_, AppState>) -> serde_json::V
         Ok(cfg) => {
             *state.patterns.lock().unwrap() = cfg.clone();
             *state.patterns_path.lock().unwrap() = path.clone();
-            serde_json::json!({ "config": cfg, "path": path })
+            save_last_patterns_path(&path);
+            serde_json::json!({
+                "config": cfg,
+                "path": path,
+                "builtin": false,
+                "is_external": p != default_patterns_path(),
+            })
         }
         Err(e) => serde_json::json!({ "error": e }),
     }
@@ -352,7 +411,7 @@ struct DesensitizeOptions {
     reject_on_residue: bool,
 }
 
-/// 按当前映射表、规则包与界面选项构建替换引擎。
+/// 按当前映射表、规则配置与界面选项构建替换引擎。
 fn build_engine(
     tables: &Tables,
     pan: &HashMap<String, String>,
@@ -361,18 +420,29 @@ fn build_engine(
 ) -> Engine {
     let level = opts.level;
     let rules = rules_for_level(tables, pan, level);
-    let sensitive_masker = if level == 1 {
-        Some(SensitiveMasker::from_patterns(
-            patterns,
-            level,
-            opts.builtins.clone(),
-            opts.custom_fields.clone(),
-            opts.ignore_words.clone(),
-        ))
+    let mut extra_ignore = opts.ignore_words.clone();
+    extra_ignore.extend(opts.ignore_tokens.iter().cloned());
+    let sm = SensitiveMasker::from_patterns(
+        patterns,
+        level,
+        if level == 1 {
+            opts.builtins.clone()
+        } else {
+            None
+        },
+        if level == 1 {
+            opts.custom_fields.clone()
+        } else {
+            Vec::new()
+        },
+        extra_ignore,
+    );
+    let sensitive_masker = if level == 1 || sm.has_rules() {
+        Some(sm)
     } else {
         None
     };
-    let name_masker = if (level == 1 || level == 2) && opts.enable_ner && patterns.ner.enabled {
+    let name_masker = if (level == 1 || level == 2) && opts.enable_ner {
         let mut wl = opts.whitelist.clone();
         wl.extend(opts.ignore_words.iter().cloned());
         wl.extend(opts.ignore_tokens.iter().cloned());
@@ -555,6 +625,7 @@ fn start_desensitize(
 
         let log_path = save_log_csv(&logger, &stamp);
         let mut summary = serde_json::to_value(logger.summary()).unwrap_or_default();
+        let mut rejected_by_residue = false;
         if let Some(obj) = summary.as_object_mut() {
             obj.insert("log_path".to_string(), serde_json::Value::String(log_path));
             if level == 1 {
@@ -575,6 +646,7 @@ fn start_desensitize(
                 obj.insert("residue_count".to_string(), serde_json::json!(count));
                 obj.insert("residues".to_string(), serde_json::json!(residues));
                 if reject_on_residue && count > 0 {
+                    rejected_by_residue = true;
                     obj.insert(
                         "error".to_string(),
                         serde_json::Value::String(format!(
@@ -593,7 +665,7 @@ fn start_desensitize(
             *st.last_logger.lock().unwrap() = Some(logger);
         }
 
-        let ev = if res.is_err() || (reject_on_residue && verify_residue) {
+        let ev = if res.is_err() || rejected_by_residue {
             "mask-fail"
         } else {
             "mask-done"
@@ -907,8 +979,16 @@ pub fn run() {
             diag::step("进入 Tauri setup 回调", true, "");
             {
                 let st = app.state::<AppState>();
-                let cfg = load_patterns(Some(&default_patterns_path()));
+                let mut pat_path = default_patterns_path();
+                if let Some(last) = load_last_patterns_path() {
+                    let p = PathBuf::from(last);
+                    if p.is_file() {
+                        pat_path = p;
+                    }
+                }
+                let cfg = load_patterns(Some(&pat_path));
                 *st.patterns.lock().unwrap() = cfg;
+                *st.patterns_path.lock().unwrap() = pat_path.to_string_lossy().into_owned();
                 // 启动时确定本机映射表路径：程序同级 config/rules.json 优先
                 let mut rules_path = config_dir().join("rules.json");
                 if !rules_path.exists() {
@@ -947,6 +1027,7 @@ pub fn run() {
             open_dir,
             open_logs_dir,
             get_patterns,
+            reset_builtin_patterns,
             save_patterns,
             load_patterns_file,
             scan_input,
