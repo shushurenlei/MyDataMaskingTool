@@ -3,6 +3,7 @@ pub mod diag;
 pub mod engine;
 pub mod logger;
 pub mod mapping;
+pub mod mapping_io;
 pub mod ner;
 pub mod processors;
 pub mod reversible;
@@ -343,6 +344,157 @@ async fn pick_open_json(app: AppHandle) -> String {
     })
     .await
     .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn pick_open_mapping(app: AppHandle) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("映射文件 (xlsx/csv/json)", &["xlsx", "csv", "json"])
+            .blocking_pick_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn pick_save_xlsx(app: AppHandle, default_name: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut path = app
+            .dialog()
+            .file()
+            .add_filter("Excel 工作簿", &["xlsx"])
+            .set_file_name(&default_name)
+            .blocking_save_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !path.is_empty() && !path.to_lowercase().ends_with(".xlsx") {
+            path.push_str(".xlsx");
+        }
+        path
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn pick_save_json(app: AppHandle, default_name: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut path = app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .set_file_name(&default_name)
+            .blocking_save_file()
+            .and_then(|fp| fp.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !path.is_empty() && !path.to_lowercase().ends_with(".json") {
+            path.push_str(".json");
+        }
+        path
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+fn export_mapping_template(path: String) -> serde_json::Value {
+    if path.trim().is_empty() {
+        return serde_json::json!({ "error": "保存路径不能为空" });
+    }
+    match mapping_io::export_mapping_template_xlsx(Path::new(&path)) {
+        Ok(()) => serde_json::json!({ "ok": true, "path": path }),
+        Err(e) => serde_json::json!({ "error": e }),
+    }
+}
+
+#[tauri::command]
+fn export_mapping_file(
+    path: String,
+    tables_json: String,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    if path.trim().is_empty() {
+        return serde_json::json!({ "error": "导出路径不能为空" });
+    }
+    let tables: Tables = match serde_json::from_str(&tables_json) {
+        Ok(t) => t,
+        Err(e) => return serde_json::json!({ "error": format!("数据格式错误: {}", e) }),
+    };
+    let res = if path.to_lowercase().ends_with(".xlsx") {
+        mapping_io::export_mapping_xlsx(Path::new(&path), &tables)
+    } else {
+        let pan = state.pan_alias_code.lock().unwrap().clone();
+        save_cfg_file(Path::new(&path), &tables, &pan)
+    };
+    match res {
+        Ok(()) => serde_json::json!({ "ok": true, "path": path }),
+        Err(e) => serde_json::json!({ "error": e }),
+    }
+}
+
+#[tauri::command]
+fn import_mapping_file(
+    path: String,
+    mode: String,
+    save_path: String,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    let outcome = match mapping_io::import_mapping_file(Path::new(&path)) {
+        Ok(o) => o,
+        Err(e) => return serde_json::json!({ "error": e }),
+    };
+    let current = state.tables.lock().unwrap().clone();
+    let (merged, stats) = mapping_io::merge_tables(&current, outcome.tables, &mode);
+
+    let pan = {
+        let mut guard = state.pan_alias_code.lock().unwrap();
+        if mode == "append" {
+            for (k, v) in outcome.pan_alias_code {
+                guard.insert(k, v);
+            }
+        } else {
+            *guard = outcome.pan_alias_code;
+        }
+        guard.clone()
+    };
+    *state.tables.lock().unwrap() = merged.clone();
+
+    let trimmed_save = save_path.trim();
+    let target_save_path = if !trimmed_save.is_empty()
+        && trimmed_save.to_lowercase().ends_with(".json")
+    {
+        PathBuf::from(trimmed_save)
+    } else {
+        config_dir().join("rules.json")
+    };
+    let target_save_str = target_save_path.to_string_lossy().into_owned();
+    if let Err(e) = save_cfg_file(&target_save_path, &merged, &pan) {
+        return serde_json::json!({ "error": e });
+    }
+    save_last_rules_path(&target_save_str);
+
+    let counts = serde_json::json!({
+        "rows": merged.rows.len(),
+        "banks": merged.banks.len(),
+        "others": merged.others.len(),
+    });
+    let tables_val = serde_json::to_value(&merged).unwrap_or_default();
+    serde_json::json!({
+        "tables": tables_val,
+        "counts": counts,
+        "added": stats.added,
+        "skipped_dups": stats.skipped_dups,
+        "warnings": outcome.warnings,
+        "source_kind": outcome.source_kind,
+        "saved_path": target_save_str,
+    })
 }
 
 #[tauri::command]
@@ -1018,6 +1170,12 @@ pub fn run() {
             load_rules,
             save_config,
             pick_open_json,
+            pick_open_mapping,
+            pick_save_xlsx,
+            pick_save_json,
+            export_mapping_template,
+            export_mapping_file,
+            import_mapping_file,
             pick_open_doc,
             pick_dir,
             inspect_xlsx_columns,

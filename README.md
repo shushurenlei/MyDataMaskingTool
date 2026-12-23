@@ -67,7 +67,7 @@ cargo build --release    # 编译可执行文件
 ## 映射配置
 
 - 映射表文件默认保存在本机用户数据目录（Windows 为 `%APPDATA%\desensitize-tool\config\rules.json`，macOS 为 `~/Library/Application Support/desensitize-tool/config/rules.json`），与程序安装目录隔离，升级或自动更新不会覆盖；首次启动为空表。
-- 可在界面「公司映射」区域展开编辑、新增行、导入已有 `rules.json`、保存配置。
+- 可在「规则管理 → 公司映射表」中下载 Excel 模板、导入 Excel / CSV / JSON（支持覆盖或追加去重）、从 Excel/WPS 批量粘贴、导出 Excel/JSON 或逐行编辑，导入后自动保存到本机。
 - 映射表格式与旧版 `version: 5` 兼容（`rows` / `banks` / `others` / `pan_alias_code`）。
 - 映射表属于敏感数据，**不要提交到代码仓库**；`.gitignore` 已忽略 `config/rules.json`。
 - 通用规则包 `config/patterns.json` 不含任何真实公司信息，可随版本分发，也可由用户覆盖。

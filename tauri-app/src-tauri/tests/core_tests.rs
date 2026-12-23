@@ -476,3 +476,335 @@ fn test_cross_import_guards_and_level_scoped_rules() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_mapping_xlsx_template_and_roundtrip() {
+    use desensitize_tool_lib::mapping_io::{
+        export_mapping_template_xlsx, export_mapping_xlsx, import_mapping_file,
+    };
+
+    let dir = temp_dir("mapping_xlsx");
+
+    // 1. 生成模板并回读：3 张数据表解析正确、忽略「填写说明」、19 位银行账号精确保留为字符串
+    let tpl_path = dir.join("模板.xlsx");
+    export_mapping_template_xlsx(&tpl_path).unwrap();
+
+    // 验证内部 XML：包含填写说明且样式定义了 numFmtId="49" 文本格式
+    {
+        let f = fs::File::open(&tpl_path).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        let mut wb = String::new();
+        z.by_name("xl/workbook.xml").unwrap().read_to_string(&mut wb).unwrap();
+        assert!(wb.contains("公司映射"));
+        assert!(wb.contains("银行账户"));
+        assert!(wb.contains("其他信息"));
+        assert!(wb.contains("填写说明"));
+
+        let mut styles = String::new();
+        z.by_name("xl/styles.xml").unwrap().read_to_string(&mut styles).unwrap();
+        assert!(styles.contains("numFmtId=\"49\""), "styles: {}", styles);
+
+        let mut sheet2 = String::new();
+        z.by_name("xl/worksheets/sheet2.xml")
+            .unwrap()
+            .read_to_string(&mut sheet2)
+            .unwrap();
+        assert!(sheet2.contains("6222020000000000001"));
+        assert!(sheet2.contains("s=\"2\""));
+    }
+
+    let tpl_outcome = import_mapping_file(&tpl_path).unwrap();
+    assert_eq!(tpl_outcome.source_kind, "xlsx");
+    assert!(tpl_outcome.warnings.is_empty(), "warnings: {:?}", tpl_outcome.warnings);
+    assert_eq!(tpl_outcome.tables.rows.len(), 2);
+    assert_eq!(tpl_outcome.tables.banks.len(), 2);
+    assert_eq!(tpl_outcome.tables.others.len(), 2);
+    assert_eq!(tpl_outcome.tables.banks[0].account, "6222020000000000001");
+    assert_eq!(tpl_outcome.tables.banks[0].code, "YH-01");
+
+    // 2. 导出实际映射表（含 XML 特殊字符 & < > " '），不含「填写说明」，完整往返
+    let tables = Tables {
+        rows: vec![CompanyRow {
+            seq: "1".into(),
+            full: "A&B <控股> \"测试\"有限公司".into(),
+            short: "A&B/测试'公司".into(),
+            code: "C-01".into(),
+            note: "含特殊字符 <tag> & 备注".into(),
+        }],
+        banks: vec![BankRow {
+            seq: "1".into(),
+            account: "6222029876543210123456".into(),
+            bank: "中国工商银行<深圳>分行".into(),
+            code: "YH-99".into(),
+            note: "22位长账号".into(),
+        }],
+        others: vec![OtherRow {
+            seq: "1".into(),
+            text: "研发部 & 法务部 <核心区>".into(),
+            kind: "部门".into(),
+            code: "BM-01".into(),
+            note: "".into(),
+        }],
+    };
+    let exp_path = dir.join("export.xlsx");
+    export_mapping_xlsx(&exp_path, &tables).unwrap();
+
+    {
+        let f = fs::File::open(&exp_path).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        let mut wb = String::new();
+        z.by_name("xl/workbook.xml").unwrap().read_to_string(&mut wb).unwrap();
+        assert!(!wb.contains("填写说明"), "导出表不应包含填写说明");
+    }
+
+    let rt = import_mapping_file(&exp_path).unwrap();
+    assert_eq!(rt.source_kind, "xlsx");
+    assert!(rt.warnings.is_empty());
+    assert_eq!(rt.tables.rows.len(), 1);
+    assert_eq!(rt.tables.rows[0].full, "A&B <控股> \"测试\"有限公司");
+    assert_eq!(rt.tables.rows[0].short, "A&B/测试'公司");
+    assert_eq!(rt.tables.rows[0].note, "含特殊字符 <tag> & 备注");
+    assert_eq!(rt.tables.banks.len(), 1);
+    assert_eq!(rt.tables.banks[0].account, "6222029876543210123456");
+    assert_eq!(rt.tables.banks[0].bank, "中国工商银行<深圳>分行");
+    assert_eq!(rt.tables.others.len(), 1);
+    assert_eq!(rt.tables.others[0].text, "研发部 & 法务部 <核心区>");
+    assert_eq!(rt.tables.others[0].kind, "部门");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_mapping_xlsx_shared_strings_and_warnings() {
+    use desensitize_tool_lib::mapping_io::import_mapping_file;
+
+    let dir = temp_dir("mapping_xlsx_ss");
+    let src = dir.join("shared.xlsx");
+    {
+        let f = fs::File::create(&src).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+
+        z.start_file("[Content_Types].xml", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
+
+        z.start_file("xl/workbook.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="说明文档" sheetId="1" r:id="rId1"/><sheet name="主体表" sheetId="2" r:id="rId2"/><sheet name="杂项页" sheetId="3" r:id="rId3"/></sheets></workbook>"#.as_bytes()).unwrap();
+
+        z.start_file("xl/_rels/workbook.xml.rels", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/></Relationships>"#).unwrap();
+
+        z.start_file("xl/sharedStrings.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>公司全称</t></si><si><t>脱敏代号</t></si><si><r><t>星河</t></r><r><t>集团</t></r></si><si><t>XH-01</t></si><si><t>缺少代号公司</t></si></sst>"#.as_bytes()).unwrap();
+
+        // sheet1: 说明文档 (should be ignored)
+        z.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>随便写点说明</t></is></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+
+        // sheet2: valid company table using sharedStrings + rich text + 1 row missing code
+        z.start_file("xl/worksheets/sheet2.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2" t="s"><v>3</v></c></row><row r="5"><c r="A5" t="s"><v>4</v></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+
+        // sheet3: unrecognized headers (should warn)
+        z.start_file("xl/worksheets/sheet3.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>列A</t></is></c><c r="B1" t="inlineStr"><is><t>列B</t></is></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+
+        z.finish().unwrap();
+    }
+
+    let out = import_mapping_file(&src).unwrap();
+    assert_eq!(out.tables.rows.len(), 1);
+    assert_eq!(out.tables.rows[0].full, "星河集团");
+    assert_eq!(out.tables.rows[0].code, "XH-01");
+    assert!(
+        out.warnings.iter().any(|w| w.contains("主体表") && w.contains("第 5 行")),
+        "warnings: {:?}",
+        out.warnings
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.contains("杂项页") && w.contains("未识别到标准表头")),
+        "warnings: {:?}",
+        out.warnings
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_mapping_csv_utf8_bom_gb18030_and_routing() {
+    use desensitize_tool_lib::mapping_io::import_mapping_file;
+
+    let dir = temp_dir("mapping_csv");
+
+    // 1. UTF-8 with BOM + quoted commas + escaped quotes + missing code warning
+    let utf8_csv = dir.join("companies.csv");
+    let content = "\u{FEFF}序号,公司名称,公司简称,代号,备注\r\n\
+1,\"Alpha, \"\"Beta\"\" Co., Ltd.\",Alpha/Beta,C-A,\"含逗号,与引号\"\r\n\
+2,缺失代号有限公司,缺代号,,应触发警告\r\n";
+    fs::write(&utf8_csv, content.as_bytes()).unwrap();
+
+    let out1 = import_mapping_file(&utf8_csv).unwrap();
+    assert_eq!(out1.source_kind, "csv");
+    assert_eq!(out1.tables.rows.len(), 1);
+    assert_eq!(out1.tables.rows[0].full, "Alpha, \"Beta\" Co., Ltd.");
+    assert_eq!(out1.tables.rows[0].note, "含逗号,与引号");
+    assert_eq!(out1.warnings.len(), 1);
+    assert!(out1.warnings[0].contains("第 3 行"), "warn: {:?}", out1.warnings);
+
+    // 2. GB18030 encoded Chinese bank CSV
+    let gbk_csv = dir.join("banks_gbk.csv");
+    let gbk_text = "序号,银行账号,开户行,代号,备注\n1,6222021111222233334,招商银行深圳分行,YH-01,主账户\n";
+    let (encoded, _, _) = encoding_rs::GB18030.encode(gbk_text);
+    fs::write(&gbk_csv, encoded.as_ref()).unwrap();
+
+    let out2 = import_mapping_file(&gbk_csv).unwrap();
+    assert_eq!(out2.source_kind, "csv");
+    assert!(out2.warnings.is_empty());
+    assert_eq!(out2.tables.banks.len(), 1);
+    assert_eq!(out2.tables.banks[0].account, "6222021111222233334");
+    assert_eq!(out2.tables.banks[0].bank, "招商银行深圳分行");
+    assert_eq!(out2.tables.banks[0].code, "YH-01");
+
+    // 3. Mixed CSV with 分类 routing column
+    let mixed_csv = dir.join("mixed.csv");
+    fs::write(
+        &mixed_csv,
+        "分类,内容,代号,备注\n公司,甲辰科技有限公司,A-01,公司项\n银行,621483000011112222,YH-02,银行项\n其他,高新南一道99号,DZ-01,地址项\n",
+    )
+    .unwrap();
+    let out3 = import_mapping_file(&mixed_csv).unwrap();
+    assert_eq!(out3.tables.rows.len(), 1);
+    assert_eq!(out3.tables.rows[0].full, "甲辰科技有限公司");
+    assert_eq!(out3.tables.banks.len(), 1);
+    assert_eq!(out3.tables.banks[0].account, "621483000011112222");
+    assert_eq!(out3.tables.others.len(), 1);
+    assert_eq!(out3.tables.others[0].text, "高新南一道99号");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_merge_tables_append_dedup_and_invalid_files() {
+    use desensitize_tool_lib::mapping_io::{import_mapping_file, merge_tables};
+
+    let existing = Tables {
+        rows: vec![CompanyRow {
+            seq: "1".into(),
+            full: "Alpha Corp".into(),
+            short: "Alpha".into(),
+            code: "A-01".into(),
+            note: "".into(),
+        }],
+        banks: vec![BankRow {
+            seq: "1".into(),
+            account: "6222020000000000001".into(),
+            bank: "示例银行".into(),
+            code: "YH-01".into(),
+            note: "".into(),
+        }],
+        others: vec![OtherRow {
+            seq: "1".into(),
+            text: "PRJ-001".into(),
+            kind: "项目".into(),
+            code: "XM-01".into(),
+            note: "".into(),
+        }],
+    };
+
+    let incoming = Tables {
+        rows: vec![
+            // 大小写不同但内容重复，应跳过
+            CompanyRow {
+                seq: "".into(),
+                full: "alpha corp".into(),
+                short: "ALPHA".into(),
+                code: "a-01".into(),
+                note: "dup".into(),
+            },
+            // 新行且 seq 为空，应自动编号为 "2"
+            CompanyRow {
+                seq: "".into(),
+                full: "Beta Corp".into(),
+                short: "Beta".into(),
+                code: "B-01".into(),
+                note: "".into(),
+            },
+        ],
+        banks: vec![
+            BankRow {
+                seq: "".into(),
+                account: "6222020000000000001".into(),
+                bank: "示例银行".into(),
+                code: "yh-01".into(),
+                note: "".into(),
+            },
+            BankRow {
+                seq: "".into(),
+                account: "6222020000000000002".into(),
+                bank: "新银行".into(),
+                code: "YH-02".into(),
+                note: "".into(),
+            },
+        ],
+        others: vec![
+            OtherRow {
+                seq: "".into(),
+                text: "prj-001".into(),
+                kind: "项目".into(),
+                code: "xm-01".into(),
+                note: "".into(),
+            },
+            OtherRow {
+                seq: "".into(),
+                text: "PRJ-002".into(),
+                kind: "项目".into(),
+                code: "XM-02".into(),
+                note: "".into(),
+            },
+        ],
+    };
+
+    let (merged, stats) = merge_tables(&existing, incoming.clone(), "append");
+    assert_eq!(stats.added, 3);
+    assert_eq!(stats.skipped_dups, 3);
+    assert_eq!(merged.rows.len(), 2);
+    assert_eq!(merged.rows[1].seq, "2");
+    assert_eq!(merged.banks.len(), 2);
+    assert_eq!(merged.banks[1].seq, "2");
+    assert_eq!(merged.others.len(), 2);
+    assert_eq!(merged.others[1].seq, "2");
+
+    let (replaced, rep_stats) = merge_tables(&existing, incoming, "replace");
+    assert_eq!(rep_stats.added, 6);
+    assert_eq!(rep_stats.skipped_dups, 0);
+    assert_eq!(replaced.rows.len(), 2);
+
+    // 跨格式与非法文件错误处理
+    let dir = temp_dir("mapping_invalid");
+
+    let txt_path = dir.join("unsupported.txt");
+    fs::write(&txt_path, "hello").unwrap();
+    let err_txt = import_mapping_file(&txt_path).unwrap_err();
+    assert!(err_txt.contains("不支持的文件格式"), "got: {}", err_txt);
+
+    let bad_csv = dir.join("bad_headers.csv");
+    fs::write(&bad_csv, "列1,列2,列3\na,b,c\n").unwrap();
+    let err_csv = import_mapping_file(&bad_csv).unwrap_err();
+    assert!(err_csv.contains("下载 Excel 模板"), "got: {}", err_csv);
+
+    let bad_xlsx = dir.join("broken.xlsx");
+    fs::write(&bad_xlsx, b"not a zip file").unwrap();
+    assert!(import_mapping_file(&bad_xlsx).is_err());
+
+    let valid_json = dir.join("rules.json");
+    fs::write(
+        &valid_json,
+        r#"{"rows":[{"seq":"1","full":"甲辰科技","short":"甲辰","code":"A-1","note":""}]}"#,
+    )
+    .unwrap();
+    let json_out = import_mapping_file(&valid_json).unwrap();
+    assert_eq!(json_out.source_kind, "json");
+    assert_eq!(json_out.tables.rows.len(), 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}

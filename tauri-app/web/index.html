@@ -915,6 +915,93 @@
     display: none;
   }
 
+  .callout-info {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 15px;
+    border-radius: 10px;
+    background: var(--accent-soft-bg);
+    border: 1px solid var(--accent-soft-border);
+    color: var(--accent-soft-text);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .callout-info svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .callout-warn {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .callout-warn ul {
+    margin: 6px 0 0 18px;
+    padding: 0;
+    max-height: 120px;
+    overflow: auto;
+  }
+
+  .callout-warn li {
+    margin-top: 2px;
+  }
+
+  .subnav-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+
+  .subnav-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    padding: 6px 13px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .subnav-tab:hover {
+    color: var(--text-primary);
+    background: var(--bg-row-hover);
+  }
+
+  .subnav-tab.active {
+    background: var(--bg-elevated);
+    border-color: var(--border-elevated);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .rule-subpane {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .toolbar-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border-subtle);
+    margin: 0 2px;
+  }
+
   .preview-box {
     border: 1px solid var(--border-input);
     background: var(--bg-card-subtle);
@@ -1181,11 +1268,11 @@
 
 <main class="page">
   <div class="page-header">
-    <h1 class="page-title" id="pageTitle">隐私脱敏</h1>
-    <p class="page-subtitle" id="pageSubtitle">纯本地离线处理文档中的机构、账号、人名与证件信息，保留原格式且不覆盖源文件。</p>
+    <h1 class="page-title" id="pageTitle">批量脱敏</h1>
+    <p class="page-subtitle" id="pageSubtitle">纯本地离线处理文档中的公司、账号、人名与证件信息，保留原格式且不覆盖源文件。</p>
     <div class="nav-tabs">
       <button class="nav-tab active" id="navMask" onclick="switchView('mask')">批量脱敏</button>
-      <button class="nav-tab" id="navPatterns" onclick="switchView('patterns')">高级规则</button>
+      <button class="nav-tab" id="navRules" onclick="switchView('rules')">规则管理</button>
       <button class="nav-tab" id="navRestore" onclick="switchView('restore')">一键还原</button>
     </div>
   </div>
@@ -1250,42 +1337,21 @@
         </div>
         <div>
           <div class="section-title">公司映射表</div>
-          <div class="section-desc">维护公司名称、特定银行账号与固定代号的对应关系（<span class="mono">rules.json</span>）。若只需脱敏手机、身份证、人名等通用字段，可留空不填。</div>
+          <div class="section-desc">维护公司名称、银行账号与固定代号的对应关系。支持 Excel 模板导入，数据仅保存在本机。</div>
         </div>
       </div>
 
       <div class="card">
         <div class="setting-row">
           <div class="setting-info">
-            <div class="setting-label">当前映射配置</div>
-            <div class="setting-desc" id="rulesHint">正在加载映射配置…</div>
+            <div class="setting-label">当前映射表状态</div>
+            <div class="setting-desc" id="maskRulesSummary">正在加载本地映射配置…</div>
+            <div class="setting-desc" id="maskImportWarnNote" style="display:none;color:var(--warn-text)"></div>
           </div>
           <div class="row">
-            <button class="btn btn-sm btn-ghost" id="toggleRulesBtn" onclick="toggleRulesPanel()">展开编辑</button>
-            <button class="btn btn-sm" onclick="chooseRules()">导入映射表</button>
-            <button class="btn btn-sm btn-ghost" onclick="newMapping()">新建空表</button>
-          </div>
-        </div>
-
-        <div id="rulesPanel" class="card-block" style="display:none">
-          <div class="row" style="margin-bottom:12px">
-            <input type="text" id="rulesPath" class="mono" placeholder="映射文件路径">
-            <button class="btn btn-sm" onclick="loadRules()">加载</button>
-            <button class="btn btn-sm btn-primary" onclick="saveConfig()">保存配置</button>
-          </div>
-          <div class="tabs" id="rulesTabs"></div>
-          <div class="scroll">
-            <table id="rulesTable">
-              <thead><tr id="rulesHead"></tr></thead>
-              <tbody id="rulesBody"></tbody>
-            </table>
-          </div>
-          <div class="row-between" style="margin-top:10px">
-            <div class="row">
-              <button class="btn btn-sm" onclick="addRow()">+ 新增行</button>
-              <button class="btn btn-sm btn-ghost" onclick="delRow()">删除选中行</button>
-            </div>
-            <span class="muted" id="rulesCount"></span>
+            <button class="btn btn-sm btn-ghost" onclick="downloadMappingTemplate()">下载模板</button>
+            <button class="btn btn-sm" onclick="importMappingInteractive('mask')">导入表格</button>
+            <button class="btn btn-sm btn-ghost" onclick="goToRuleSection('mapping')">管理映射表</button>
           </div>
         </div>
       </div>
@@ -1328,7 +1394,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label">自动识别普通中文人名</div>
-              <div class="setting-desc">离线扫描文档中的中文姓名并替换为统一代号，姓氏表与排除词库可在「高级规则」中维护。</div>
+              <div class="setting-desc">离线扫描文档中的中文姓名并替换为统一代号，姓氏表与排除词库可在「规则管理」中维护。</div>
             </div>
             <label class="switch">
               <input type="checkbox" id="enableNer" checked onchange="syncNerWhitelistVis()">
@@ -1465,7 +1531,7 @@
             <label>本次任务·临时忽略词（逗号或换行分隔）</label>
             <textarea id="ignoreWords" rows="2" placeholder="例如：人民币,集团" oninput="updateWordCount('ignoreWords','ignoreWordsCount')"></textarea>
             <div class="field-meta">
-              <span>仅对本次脱敏生效；长期固定忽略词请在「高级规则」中保存</span>
+              <span>仅对本次脱敏生效；长期固定忽略词请在「规则管理」中保存</span>
               <span id="ignoreWordsCount">已填 0 项</span>
             </div>
           </div>
@@ -1574,228 +1640,422 @@
   </div><!-- /viewMask -->
 
   <!-- =====================================================
-       VIEW 2: 高级规则配置 (config/patterns.json)
+       VIEW 2: 规则管理（公司映射表 / 通用识别规则 / 人名词库 / 试一试）
        ===================================================== -->
-  <div id="viewPatterns" class="sections" style="display:none">
+  <div id="viewRules" class="sections" style="display:none">
 
-    <!-- 配置文件路径 -->
-    <section class="section-row">
-      <div class="section-meta">
-        <div class="section-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
-            <polyline points="14 2 14 8 20 8"/>
-          </svg>
-        </div>
-        <div>
-          <div class="section-title">配置文件</div>
-          <div class="section-desc">存放正则/关键词规则、代号格式与人名词库（<span class="mono">patterns.json</span>，不含公司映射表）。程序已内置默认值，仅在迁移或套用他人配置时需要导入。</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-block">
-          <div class="row">
-            <input type="text" id="patternsPath" class="mono" placeholder="规则配置文件路径">
-            <button class="btn" onclick="choosePatterns()">从文件导入</button>
-            <button class="btn btn-ghost" onclick="resetBuiltinPatterns()">恢复内置默认</button>
-            <button class="btn btn-primary" onclick="savePatterns()">保存配置</button>
-          </div>
-          <div class="setting-note" id="patternsHint">正在加载规则配置…</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 占位符模板与忽略词 -->
-    <section class="section-row">
-      <div class="section-meta">
-        <div class="section-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 7V4h16v3M9 20h6M12 4v16"/>
-          </svg>
-        </div>
-        <div>
-          <div class="section-title">占位符与长期忽略词</div>
-          <div class="section-desc">配置代号生成格式、人名前缀、尾号后缀模板，以及保存到本地的长期全局忽略词。</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-block">
-          <div class="form-grid-2" style="margin-bottom:12px">
-            <div class="field-group">
-              <label>代号模板</label>
-              <input type="text" id="phTemplate" class="mono" placeholder="{prefix}{seq:03}" oninput="updatePhPreview()">
-            </div>
-            <div class="field-group">
-              <label>默认前缀</label>
-              <input type="text" id="phDefaultPrefix" placeholder="字段_" oninput="updatePhPreview()">
-            </div>
-          </div>
-          <div class="form-grid-3">
-            <div class="field-group">
-              <label>人名前缀</label>
-              <input type="text" id="phNamePrefix" placeholder="人物_" oninput="updatePhPreview()">
-            </div>
-            <div class="field-group">
-              <label>尾号后缀</label>
-              <input type="text" id="phTailSuffix" class="mono" placeholder="(尾号{tail})" oninput="updatePhPreview()">
-            </div>
-            <div class="field-group">
-              <label>尾号长度</label>
-              <input type="text" id="phTailLen" class="mono" value="4" oninput="updatePhPreview()">
-            </div>
-          </div>
-          <div class="setting-note">占位符示例：<span id="phPreview"></span></div>
-        </div>
-
-        <div class="card-block">
-          <div class="field-group">
-            <label>长期全局忽略词（逗号或换行分隔）</label>
-            <textarea id="patternsIgnore" rows="2" placeholder="命中这些词时不替换（逗号或换行分隔）" oninput="updateWordCount('patternsIgnore','patternsIgnoreCount')"></textarea>
-            <div class="field-meta">
-              <span>保存配置后每次脱敏自动生效，跳过替换并保持原文</span>
-              <span id="patternsIgnoreCount">已填 0 项</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 识别规则 -->
-    <section class="section-row">
-      <div class="section-meta">
-        <div class="section-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 20h9"/>
-            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-          </svg>
-        </div>
-        <div>
-          <div class="section-title">识别规则</div>
-          <div class="section-desc">使用关键词或正则表达式匹配敏感内容，支持按保密等级（一级/二级/三级）分别启用，以及优先级、校验器与上下文词约束。</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-block">
-          <div class="row-between" style="margin-bottom:12px">
-            <div class="row">
-              <button class="btn btn-sm" onclick="addPatternRule('literal')">+ 添加关键词规则</button>
-              <button class="btn btn-sm" onclick="addPatternRule('regex')">+ 添加正则规则</button>
-            </div>
-            <button class="btn btn-sm btn-ghost" onclick="delPatternRule()">删除选中规则</button>
-          </div>
-          <div class="scroll" style="max-height:300px">
-            <table id="patternTable">
-              <thead>
-                <tr>
-                  <th style="width:54px">启用</th>
-                  <th style="width:92px">ID</th>
-                  <th style="width:104px">名称</th>
-                  <th style="width:68px">类型</th>
-                  <th>匹配内容</th>
-                  <th style="width:82px">生效等级</th>
-                  <th style="width:80px">动作</th>
-                  <th style="width:68px">可逆</th>
-                  <th style="width:60px">优先级</th>
-                </tr>
-              </thead>
-              <tbody id="patternBody"></tbody>
-            </table>
-          </div>
-          <div class="setting-note">双击规则行可编辑完整配置（生效保密等级、前缀、校验器、上下文词、捕获组、保留前后缀等）；修改后需点「保存配置」才会写入磁盘。</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 人名识别词库 -->
-    <section class="section-row">
-      <div class="section-meta">
-        <div class="section-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-          </svg>
-        </div>
-        <div>
-          <div class="section-title">人名识别词库</div>
-          <div class="section-desc">维护离线中文姓名识别使用的姓氏表与非人名排除词典，降低业务词汇误报。是否启用人名识别请在「批量脱敏」页面控制。</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-block">
-          <div class="field-group" style="margin-bottom:12px">
-            <label>长期非人名排除词（逗号或换行分隔）</label>
-            <textarea id="nerNonNames" rows="3" placeholder="非人名词（逗号或换行分隔）"></textarea>
-          </div>
-          <div class="form-grid-2">
-            <div class="field-group">
-              <label>单姓字符串</label>
-              <textarea id="nerSurnames" rows="2" placeholder="单姓字符串"></textarea>
-            </div>
-            <div class="field-group">
-              <label>复姓列表（逗号分隔）</label>
-              <textarea id="nerCompounds" rows="2" placeholder="复姓列表（逗号分隔）"></textarea>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 试一试（规则测试沙箱） -->
-    <section class="section-row">
-      <div class="section-meta">
-        <div class="section-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 2v7.31"/>
-            <path d="M14 9.3V1.99"/>
-            <path d="M8.5 2h7"/>
-            <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
-          </svg>
-        </div>
-        <div>
-          <div class="section-title">试一试</div>
-          <div class="section-desc">粘贴一段示例文本，任选保密等级测试当前映射表与草稿规则的命中和替换结果，不会保存任何内容。</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-block">
-          <textarea id="sandboxText" rows="3" placeholder="输入一段文本，测试当前映射表 + 高级规则的命中与替换结果"></textarea>
-          <div class="row-between" style="margin-top:10px">
-            <div class="row">
-              <select id="sandboxLevel" class="select-sm" style="width:auto">
-                <option value="1">按一级保密测试</option>
-                <option value="2" selected>按二级保密测试</option>
-                <option value="3">按三级保密测试</option>
-              </select>
-              <button class="btn btn-primary btn-sm" onclick="runSandbox()">运行测试</button>
-            </div>
-            <span class="muted" id="sandboxHint">按所选保密等级与草稿规则执行</span>
-          </div>
-          <div class="scroll" style="max-height:140px;margin-top:12px">
-            <table id="sandboxTable">
-              <thead><tr><th style="width:130px">命中类型</th><th>命中值</th></tr></thead>
-              <tbody id="sandboxHits">
-                <tr class="empty-row"><td colspan="2">点击「运行测试」查看命中明细</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="preview-box">
-            <div class="preview-title"><span>草稿规则下的文本预览</span></div>
-            <textarea id="sandboxOutput" rows="3" readonly placeholder="替换后的预览结果将显示在这里…"></textarea>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div class="page-footer-bar">
-      <button class="btn btn-ghost" onclick="loadPatterns()">撤销未保存修改</button>
-      <button class="btn btn-primary" onclick="savePatterns()">保存配置</button>
+    <div class="subnav-bar" role="tablist" aria-label="规则管理子菜单">
+      <button class="subnav-tab active" id="ruleTabMapping" onclick="switchRuleSubTab('mapping')">公司映射表</button>
+      <button class="subnav-tab" id="ruleTabPatterns" onclick="switchRuleSubTab('patterns')">通用识别规则</button>
+      <button class="subnav-tab" id="ruleTabNer" onclick="switchRuleSubTab('ner')">人名词库</button>
+      <button class="subnav-tab" id="ruleTabSandbox" onclick="switchRuleSubTab('sandbox')">试一试</button>
     </div>
-  </div><!-- /viewPatterns -->
+
+    <!-- Sub-tab 1: 公司映射表 -->
+    <div id="ruleSubMapping" class="rule-subpane">
+
+      <!-- 导入导出与模板 -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">导入与模板</div>
+            <div class="section-desc">先下载 Excel 模板填写后导入，或直接从 Excel / WPS 复制多行批量粘贴。导入后自动保存到本机，软件升级不会覆盖。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="row" style="gap:8px">
+              <button class="btn btn-primary btn-sm" onclick="downloadMappingTemplate()">下载 Excel 模板</button>
+              <select id="importMode" class="select-sm" title="选择导入方式">
+                <option value="replace">覆盖现有数据</option>
+                <option value="append">追加合并（自动去重）</option>
+              </select>
+              <button class="btn btn-sm" onclick="importMappingInteractive('subtab')">导入 Excel / CSV / JSON</button>
+              <button class="btn btn-sm" onclick="openPasteModal()">批量粘贴</button>
+              <span class="toolbar-divider"></span>
+              <button class="btn btn-sm btn-ghost" onclick="exportMappingAs('xlsx')">导出 Excel</button>
+              <button class="btn btn-sm btn-ghost" onclick="exportMappingAs('json')">导出 JSON</button>
+            </div>
+
+            <div class="row-between" style="margin-top:12px">
+              <div class="muted" id="rulesHint">正在加载映射配置…</div>
+              <button class="btn btn-sm btn-ghost" id="toggleRulesPathBtn" onclick="toggleRulesPathWrap()">查看/切换保存路径</button>
+            </div>
+            <div class="setting-note mono" id="rulesStorageNote" style="margin-top:4px"></div>
+
+            <div id="rulesPathWrap" style="display:none;margin-top:10px">
+              <div class="row">
+                <input type="text" id="rulesPath" class="mono" placeholder="映射文件保存路径（rules.json）">
+                <button class="btn btn-sm btn-ghost" onclick="chooseRules()">浏览 JSON</button>
+                <button class="btn btn-sm" onclick="loadRules()">重新加载</button>
+              </div>
+            </div>
+
+            <div class="callout-warn" id="importWarningsBox" style="display:none">
+              <div class="row-between">
+                <strong style="font-weight:600">导入提示（部分行已跳过或需核对）</strong>
+                <button class="btn btn-sm btn-ghost" onclick="dismissImportWarnings()" style="height:24px;padding:0 8px;font-size:11.5px">关闭提示</button>
+              </div>
+              <ul id="importWarningsList"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 映射表编辑区 -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M3 9h18M9 21V9"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">映射表明细</div>
+            <div class="section-desc">按「公司映射」「银行账户」「其他信息」分类维护。单击选中行，双击任意行即可编辑；手动修改后请点击「保存映射表」。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="tabs" id="rulesTabs"></div>
+            <div class="scroll" style="max-height:320px">
+              <table id="rulesTable">
+                <thead><tr id="rulesHead"></tr></thead>
+                <tbody id="rulesBody"></tbody>
+              </table>
+            </div>
+            <div class="row-between" style="margin-top:12px">
+              <div class="row">
+                <button class="btn btn-sm" onclick="addRow()">+ 新增行</button>
+                <button class="btn btn-sm btn-ghost" onclick="delRow()">删除选中行</button>
+                <button class="btn btn-sm btn-ghost" onclick="newMapping()">清空全部</button>
+              </div>
+              <div class="row">
+                <span class="muted" id="rulesCount"></span>
+                <button class="btn btn-sm btn-primary" onclick="saveConfig()">保存映射表</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div><!-- /ruleSubMapping -->
+
+    <!-- Sub-tab 2: 通用识别规则 -->
+    <div id="ruleSubPatterns" class="rule-subpane" style="display:none">
+      <div class="callout-info">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="16" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        <span>程序已自带身份证、银行卡、手机号、邮箱识别，平时不用改。如需额外遮挡特定词、或调整脱敏后的显示样式，在下方直接设置即可。</span>
+      </div>
+
+      <!-- 1. 自动识别规则（放最前面，去专业术语） -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9"/>
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">自动识别规则</div>
+            <div class="section-desc">控制除公司映射表外，还要自动隐藏哪些内容（如身份证、手机号，或你新增的特定敏感词、单据号）。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="row-between" style="margin-bottom:12px">
+              <div class="row">
+                <button class="btn btn-sm btn-primary" onclick="addPatternRule('literal')">+ 添加敏感词</button>
+                <button class="btn btn-sm" onclick="addPatternRule('regex')">+ 添加常见格式 / 高级规则</button>
+              </div>
+              <button class="btn btn-sm btn-ghost" onclick="delPatternRule()">删除选中</button>
+            </div>
+            <div class="scroll" style="max-height:300px">
+              <table id="patternTable">
+                <thead>
+                  <tr>
+                    <th style="width:56px">开关</th>
+                    <th style="width:120px">规则名称</th>
+                    <th>识别什么</th>
+                    <th style="width:190px">脱敏后效果</th>
+                    <th style="width:82px">适用等级</th>
+                    <th style="width:62px">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="patternBody"></tbody>
+              </table>
+            </div>
+            <div class="setting-note">点击「编辑」或双击任意行可调整替换方式和适用等级；改完后点页面底部「保存设置」即可长期生效。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 永久保留词（白名单） -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">永久保留词（白名单）</div>
+            <div class="section-desc">填在这里的词永远不会被脱敏，始终保留原样（适合固定抬头、币种或不想被误替换的词）。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="field-group">
+              <label>不需要脱敏的词（用逗号或换行隔开）</label>
+              <textarea id="patternsIgnore" rows="2" placeholder="例如：人民币, 美元, 审计报告" oninput="updateWordCount('patternsIgnore','patternsIgnoreCount')"></textarea>
+              <div class="field-meta">
+                <span>保存后每次脱敏自动跳过这些词</span>
+                <span id="patternsIgnoreCount">已填 0 项</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 脱敏后的代号样式（所见即所得，隐藏模板语法） -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7V4h16v3M9 20h6M12 4v16"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">脱敏代号样式</div>
+            <div class="section-desc">决定被替换后的代号长什么样，下方会实时预览最终效果。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="form-grid-3" style="margin-bottom:12px">
+              <div class="field-group">
+                <label>编号样式</label>
+                <select id="phTemplatePreset" onchange="onPhPresetChange()">
+                  <option value="{prefix}{seq:03}">3位编号（如 账号_001）</option>
+                  <option value="{prefix}{seq}">简短编号（如 账号_1）</option>
+                  <option value="[{prefix}{seq:03}]">带括号（如 [账号_001]）</option>
+                  <option value="custom">自定义格式（专业）</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label>人名替换前缀</label>
+                <input type="text" id="phNamePrefix" placeholder="人物_" oninput="updatePhPreview()">
+              </div>
+              <div class="field-group">
+                <label>自定义词替换前缀</label>
+                <input type="text" id="phDefaultPrefix" placeholder="字段_" oninput="updatePhPreview()">
+              </div>
+            </div>
+            <div class="form-grid-2" style="margin-bottom:10px">
+              <div class="field-group">
+                <label>Excel「保留后几位」模式默认保留位数</label>
+                <select id="phTailLen" onchange="updatePhPreview()">
+                  <option value="2">保留后 2 位</option>
+                  <option value="4" selected>保留后 4 位（推荐）</option>
+                  <option value="6">保留后 6 位</option>
+                </select>
+              </div>
+              <div class="field-group" style="justify-content:flex-end">
+                <label style="opacity:0">高级</label>
+                <button class="btn btn-sm btn-ghost" style="align-self:flex-start" id="togglePhAdvBtn" onclick="togglePhAdvanced()">展开自定义模板语法</button>
+              </div>
+            </div>
+            <div id="phAdvBox" class="form-grid-2" style="display:none;margin-bottom:10px;padding-top:10px;border-top:1px dashed var(--border)">
+              <div class="field-group">
+                <label>代号模板语法（专业）</label>
+                <input type="text" id="phTemplate" class="mono" placeholder="{prefix}{seq:03}" oninput="updatePhPreview()">
+              </div>
+              <div class="field-group">
+                <label>尾号后缀语法（专业）</label>
+                <input type="text" id="phTailSuffix" class="mono" placeholder="(尾号{tail})" oninput="updatePhPreview()">
+              </div>
+            </div>
+            <div class="setting-note">实时效果预览：<span id="phPreview"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 恢复默认与配置文件管理（默认折叠，不打扰普通用户） -->
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+              <polyline points="14 2 14 8 20 8"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">恢复默认与备份</div>
+            <div class="section-desc">如果调乱了可一键恢复系统默认；需要同步他人配置时可展开导入配置文件。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">当前规则来源</div>
+              <div class="setting-desc" id="patternsHint">正在加载规则配置…</div>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm btn-ghost" onclick="resetBuiltinPatterns()">恢复默认规则</button>
+              <button class="btn btn-sm btn-ghost" id="togglePatFileBtn" onclick="togglePatternsFilePanel()">管理配置文件</button>
+            </div>
+          </div>
+          <div id="patternsFilePanel" class="card-block" style="display:none">
+            <div class="field-group">
+              <label>本地规则配置文件路径（patterns.json，一般无需改动）</label>
+              <div class="row">
+                <input type="text" id="patternsPath" class="mono" placeholder="规则配置文件路径">
+                <button class="btn btn-sm" onclick="choosePatterns()">导入他人配置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="page-footer-bar">
+        <button class="btn btn-ghost" onclick="loadPatterns()">撤销未保存修改</button>
+        <button class="btn btn-primary" onclick="savePatterns()">保存设置</button>
+      </div>
+    </div><!-- /ruleSubPatterns -->
+
+    <!-- Sub-tab 3: 人名词库 -->
+    <div id="ruleSubNer" class="rule-subpane" style="display:none">
+      <div class="callout-info">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="16" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        <span>如果脱敏时把某些地名、部门或业务词误当成了人名，填到下方「不是人名的词」即可永久排除。开关人名识别请在「批量脱敏」页面操作。</span>
+      </div>
+
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">防误伤排除词</div>
+            <div class="section-desc">列出容易被误认为中文姓名的常用词、地名或岗位名称，保存后以后都不会被替换。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <div class="field-group">
+              <label>不是人名的词（用逗号或换行隔开）</label>
+              <textarea id="nerNonNames" rows="5" placeholder="例如：高新区, 财务部, 人民币, 总经理" oninput="updateWordCount('nerNonNames','nerNonNamesCount')"></textarea>
+              <div class="field-meta">
+                <span>程序已内置常见财务/审计排除词，可直接补充你所在行业的专有名词</span>
+                <span id="nerNonNamesCount">已填 0 项</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">姓氏字典（一般无需修改）</div>
+              <div class="setting-desc">已内置常见百家姓与复姓；仅在遇到罕见姓氏未能识别时展开补充。</div>
+            </div>
+            <button class="btn btn-sm btn-ghost" id="toggleSurnamesBtn" onclick="toggleSurnamesPanel()">展开姓氏表</button>
+          </div>
+          <div id="surnamesPanel" class="card-block" style="display:none">
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label>常见单姓（连写即可）</label>
+                <textarea id="nerSurnames" rows="3" placeholder="赵钱孙李…"></textarea>
+              </div>
+              <div class="field-group">
+                <label>复姓列表（用逗号隔开）</label>
+                <textarea id="nerCompounds" rows="3" placeholder="欧阳, 司马, 诸葛…"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="page-footer-bar">
+        <button class="btn btn-ghost" onclick="loadPatterns()">撤销未保存修改</button>
+        <button class="btn btn-primary" onclick="savePatterns()">保存设置</button>
+      </div>
+    </div><!-- /ruleSubNer -->
+
+    <!-- Sub-tab 4: 试一试 -->
+    <div id="ruleSubSandbox" class="rule-subpane" style="display:none">
+      <section class="section-row">
+        <div class="section-meta">
+          <div class="section-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2v7.31"/>
+              <path d="M14 9.3V1.99"/>
+              <path d="M8.5 2h7"/>
+              <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
+            </svg>
+          </div>
+          <div>
+            <div class="section-title">试一试</div>
+            <div class="section-desc">粘贴一段示例文本，任选保密等级测试当前映射表与草稿规则的命中和替换结果，不会保存任何内容。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-block">
+            <textarea id="sandboxText" rows="4" placeholder="输入一段文本，测试当前映射表 + 通用识别规则的命中与替换结果"></textarea>
+            <div class="row-between" style="margin-top:10px">
+              <div class="row">
+                <select id="sandboxLevel" class="select-sm" style="width:auto">
+                  <option value="1">按一级保密测试</option>
+                  <option value="2" selected>按二级保密测试</option>
+                  <option value="3">按三级保密测试</option>
+                </select>
+                <button class="btn btn-primary btn-sm" onclick="runSandbox()">运行测试</button>
+              </div>
+              <span class="muted" id="sandboxHint">按所选保密等级与草稿规则执行</span>
+            </div>
+            <div class="scroll" style="max-height:160px;margin-top:12px">
+              <table id="sandboxTable">
+                <thead><tr><th style="width:130px">命中类型</th><th>命中值</th></tr></thead>
+                <tbody id="sandboxHits">
+                  <tr class="empty-row"><td colspan="2">点击「运行测试」查看命中明细</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="preview-box">
+              <div class="preview-title"><span>草稿规则下的文本预览</span></div>
+              <textarea id="sandboxOutput" rows="4" readonly placeholder="替换后的预览结果将显示在这里…"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div><!-- /ruleSubSandbox -->
+  </div><!-- /viewRules -->
 
   <!-- =====================================================
        VIEW 3: 一键还原
@@ -1978,6 +2238,54 @@
   </div>
 </div>
 
+<!-- 批量粘贴映射弹窗 -->
+<div class="modal-overlay" id="pasteModal" onclick="if(event.target===this) closePasteModal()">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3 id="pasteModalTitle">批量粘贴映射</h3>
+      <button class="btn btn-sm btn-ghost" onclick="closePasteModal()">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="muted" id="pasteFormatHint" style="line-height:1.6"></div>
+      <textarea id="pasteTextarea" class="mono" rows="7" placeholder="直接从 Excel / WPS 复制多行后粘贴到这里…" oninput="updatePastePreview()"></textarea>
+      <div class="row-between">
+        <span class="muted" id="pastePreviewInfo">请粘贴数据行，系统会自动识别列结构并跳过表头。</span>
+        <label class="row" style="gap:6px;cursor:pointer;font-size:12px;color:var(--text-secondary)">
+          <input type="checkbox" class="chk" id="pasteAutoSave" checked>追加后自动保存到本机
+        </label>
+      </div>
+      <div id="pastePreviewWrap" class="scroll" style="display:none;max-height:150px">
+        <table>
+          <thead><tr id="pastePreviewHead"></tr></thead>
+          <tbody id="pastePreviewBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closePasteModal()">取消</button>
+      <button class="btn btn-primary" id="pasteSubmitBtn" onclick="submitPasteModal()" disabled>追加到当前分类</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入方式选择弹窗（在批量脱敏页且已有数据时使用） -->
+<div class="modal-overlay" id="importModeModal" onclick="if(event.target===this) closeImportModeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>选择导入方式</h3>
+      <button class="btn btn-sm btn-ghost" onclick="closeImportModeModal()">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div id="importModeDesc" style="font-size:13px;line-height:1.6;color:var(--text-secondary)"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeImportModeModal()">取消</button>
+      <button class="btn" onclick="confirmImportMode('replace')">覆盖现有数据</button>
+      <button class="btn btn-primary" onclick="confirmImportMode('append')">追加合并（自动去重）</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -2037,6 +2345,8 @@ document.addEventListener('keydown', (e) => {
     closeModal();
     closePatternModal();
     closeUpdateModal();
+    closePasteModal();
+    closeImportModeModal();
   }
 });
 
@@ -2054,6 +2364,12 @@ if (window.__TAURI__ && !window.pywebview) {
       pick_open_json: () => invoke('pick_open_json'),
       pick_open_doc: () => invoke('pick_open_doc'),
       pick_dir: () => invoke('pick_dir'),
+      pick_open_mapping: () => invoke('pick_open_mapping'),
+      pick_save_xlsx: (defaultName) => invoke('pick_save_xlsx', { defaultName }),
+      pick_save_json: (defaultName) => invoke('pick_save_json', { defaultName }),
+      export_mapping_template: (path) => invoke('export_mapping_template', { path }),
+      export_mapping_file: (path, tablesJson) => invoke('export_mapping_file', { path, tablesJson }),
+      import_mapping_file: (path, mode, savePath) => invoke('import_mapping_file', { path, mode, savePath }),
       inspect_xlsx_columns: (path) => invoke('inspect_xlsx_columns', { path }),
       start_desensitize: (inputPath, outputDir, options) =>
         invoke('start_desensitize', { inputPath, outputDir, options }),
@@ -2099,12 +2415,12 @@ const TABLE_SPECS = {
 };
 const VIEW_META = {
   mask: {
-    title: '隐私脱敏',
-    subtitle: '纯本地离线处理文档中的机构、账号、人名与证件信息，保留原格式且不覆盖源文件。',
+    title: '批量脱敏',
+    subtitle: '纯本地离线处理文档中的公司、账号、人名与证件信息，保留原格式且不覆盖源文件。',
   },
-  patterns: {
-    title: '高级规则配置',
-    subtitle: '程序已内置默认识别规则，日常使用无需修改；仅在需要自定义正则、占位符格式或人名词库时调整。',
+  rules: {
+    title: '规则管理',
+    subtitle: '下载模板维护公司映射表（支持 Excel / CSV / JSON 导入），并按需调整内置识别规则与人名词库。',
   },
   restore: {
     title: '一键还原',
@@ -2114,12 +2430,15 @@ const VIEW_META = {
 
 let tables = { rows: [], banks: [], others: [] };
 let currentTab = 'rows';
+let currentRuleSubTab = 'mapping';
 let selectedIndex = -1;
 let editIndex = -1;
 let currentLevel = 2;
 let outputEditedManually = false;
 let restoreOutputEditedManually = false;
 let lastGeneratedKeyPath = '';
+let pendingImportPath = '';
+let lastParsedPaste = { rows: [], skippedEmpty: 0, skippedHeader: 0, skippedInvalid: 0, skippedDup: 0 };
 
 const STATUS_LABEL = { ok: '成功', skipped: '跳过', failed: '失败' };
 function spec() { return TABLE_SPECS[currentTab]; }
@@ -2139,7 +2458,11 @@ async function initApp() {
     await loadPatterns(true);
     await pywebview.api.report_ready('映射配置路径 = ' + path);
   } catch (e) {
-    document.getElementById('rulesHint').textContent = '初始化失败：' + e;
+    const msg = '初始化失败：' + e;
+    const rh = document.getElementById('rulesHint');
+    if (rh) rh.textContent = msg;
+    const ms = document.getElementById('maskRulesSummary');
+    if (ms) ms.textContent = msg;
     try { await pywebview.api.report_ready('初始化异常：' + e); } catch (_) {}
   }
 }
@@ -2150,8 +2473,11 @@ if (window.pywebview && window.pywebview.api) {
 }
 setTimeout(() => {
   if (!appStarted) {
-    document.getElementById('rulesHint').textContent =
-      '界面初始化超时，请检查 config 目录配置。';
+    const msg = '界面初始化超时，请检查 config 目录配置。';
+    const rh = document.getElementById('rulesHint');
+    if (rh) rh.textContent = msg;
+    const ms = document.getElementById('maskRulesSummary');
+    if (ms) ms.textContent = msg;
   }
 }, 4000);
 
@@ -2163,11 +2489,12 @@ function updateWordCount(inputId, countId) {
   out.textContent = `已填 ${n} 项`;
 }
 
-function toggleRulesPanel() {
-  const p = document.getElementById('rulesPanel');
-  const show = p.style.display === 'none';
-  p.style.display = show ? '' : 'none';
-  document.getElementById('toggleRulesBtn').textContent = show ? '收起编辑' : '展开编辑';
+function toggleRulesPathWrap() {
+  const wrap = document.getElementById('rulesPathWrap');
+  const btn = document.getElementById('toggleRulesPathBtn');
+  const show = wrap.style.display === 'none';
+  wrap.style.display = show ? '' : 'none';
+  if (btn) btn.textContent = show ? '收起路径设置' : '查看/切换保存路径';
 }
 
 function toggleL1Advanced() {
@@ -2184,16 +2511,41 @@ function syncNerWhitelistVis() {
 
 function switchView(v) {
   document.getElementById('viewMask').style.display = v === 'mask' ? '' : 'none';
-  document.getElementById('viewPatterns').style.display = v === 'patterns' ? '' : 'none';
+  document.getElementById('viewRules').style.display = v === 'rules' ? '' : 'none';
   document.getElementById('viewRestore').style.display = v === 'restore' ? '' : 'none';
   document.getElementById('navMask').classList.toggle('active', v === 'mask');
-  document.getElementById('navPatterns').classList.toggle('active', v === 'patterns');
+  document.getElementById('navRules').classList.toggle('active', v === 'rules');
   document.getElementById('navRestore').classList.toggle('active', v === 'restore');
   if (VIEW_META[v]) {
     document.getElementById('pageTitle').textContent = VIEW_META[v].title;
     document.getElementById('pageSubtitle').textContent = VIEW_META[v].subtitle;
   }
-  if (v === 'patterns' && !patternsLoaded && window.pywebview && window.pywebview.api) loadPatterns();
+  if (v === 'rules' && !patternsLoaded && window.pywebview && window.pywebview.api) loadPatterns(true);
+}
+
+function switchRuleSubTab(sub) {
+  const map = {
+    mapping:  { pane: 'ruleSubMapping',  tab: 'ruleTabMapping' },
+    patterns: { pane: 'ruleSubPatterns', tab: 'ruleTabPatterns' },
+    ner:      { pane: 'ruleSubNer',      tab: 'ruleTabNer' },
+    sandbox:  { pane: 'ruleSubSandbox',  tab: 'ruleTabSandbox' },
+  };
+  if (!map[sub]) sub = 'mapping';
+  currentRuleSubTab = sub;
+  Object.entries(map).forEach(([k, ids]) => {
+    const p = document.getElementById(ids.pane);
+    const t = document.getElementById(ids.tab);
+    if (p) p.style.display = k === sub ? '' : 'none';
+    if (t) t.classList.toggle('active', k === sub);
+  });
+  if ((sub === 'patterns' || sub === 'ner' || sub === 'sandbox') && !patternsLoaded && window.pywebview && window.pywebview.api) {
+    loadPatterns(true);
+  }
+}
+
+function goToRuleSection(sub) {
+  switchView('rules');
+  switchRuleSubTab(sub || 'mapping');
 }
 
 function selectLevel(lv) {
@@ -2292,6 +2644,383 @@ function selectRow(i) {
   });
 }
 
+function updateMappingSummary(opts) {
+  const r = tables.rows.length;
+  const b = tables.banks.length;
+  const o = tables.others.length;
+  const total = r + b + o;
+  const maskEl = document.getElementById('maskRulesSummary');
+  if (maskEl) {
+    if (total === 0) {
+      maskEl.textContent = '尚未导入公司映射表（若只需脱敏手机、身份证、人名可直接开始；如需替换公司名请先下载模板并导入）';
+    } else {
+      maskEl.textContent = `已加载本地映射：公司 ${r} · 银行 ${b} · 其他 ${o}`;
+    }
+  }
+  const hintEl = document.getElementById('rulesHint');
+  if (hintEl) {
+    if (opts && opts.customHint) {
+      hintEl.textContent = opts.customHint;
+    } else if (total === 0) {
+      hintEl.textContent = '当前映射表为空：可下载 Excel 模板填写后导入，或使用「批量粘贴」/「+ 新增行」录入。';
+    } else {
+      hintEl.textContent = `当前映射：公司 ${r} · 银行 ${b} · 其他 ${o}` + (opts && opts.dirty ? '（有未保存修改，请点击「保存映射表」）' : '（已保存到本机）');
+    }
+  }
+  const path = (document.getElementById('rulesPath')?.value || '').trim();
+  const storageEl = document.getElementById('rulesStorageNote');
+  if (storageEl) {
+    storageEl.textContent = path ? ('本机保存位置：' + path) : '';
+  }
+}
+
+function renderImportWarnings(warnings) {
+  const list = Array.isArray(warnings) ? warnings.filter(Boolean) : [];
+  const box = document.getElementById('importWarningsBox');
+  const ul = document.getElementById('importWarningsList');
+  const maskNote = document.getElementById('maskImportWarnNote');
+  if (!list.length) {
+    if (box) box.style.display = 'none';
+    if (ul) ul.innerHTML = '';
+    if (maskNote) { maskNote.style.display = 'none'; maskNote.innerHTML = ''; }
+    return;
+  }
+  if (ul) ul.innerHTML = list.map(w => `<li>${escapeHtml(String(w))}</li>`).join('');
+  if (box) box.style.display = '';
+  if (maskNote) {
+    maskNote.style.display = '';
+    maskNote.innerHTML = `上次导入有 ${list.length} 条提示（部分空行或格式异常行已跳过），可点击右侧「管理映射表」查看详情。`;
+  }
+}
+
+function dismissImportWarnings() {
+  renderImportWarnings([]);
+}
+
+async function downloadMappingTemplate() {
+  try {
+    const path = await pywebview.api.pick_save_xlsx('公司映射表模板.xlsx');
+    if (!path) return;
+    const res = await pywebview.api.export_mapping_template(path);
+    if (res && res.error) {
+      showToast('模板导出失败: ' + res.error, 'err');
+      return;
+    }
+    if (res && res.ok) {
+      showToast('Excel 模板已保存：' + (res.path || path), 'ok');
+    }
+  } catch (e) {
+    showToast('模板导出失败: ' + e, 'err');
+  }
+}
+
+async function exportMappingAs(kind) {
+  try {
+    const isXlsx = kind === 'xlsx';
+    const defaultName = isXlsx ? '公司映射表.xlsx' : 'rules.json';
+    const path = isXlsx
+      ? await pywebview.api.pick_save_xlsx(defaultName)
+      : await pywebview.api.pick_save_json(defaultName);
+    if (!path) return;
+    const res = await pywebview.api.export_mapping_file(path, JSON.stringify(tables));
+    if (res && res.error) {
+      showToast('导出失败: ' + res.error, 'err');
+      return;
+    }
+    if (res && res.ok) {
+      showToast((isXlsx ? 'Excel' : 'JSON') + ' 映射表已导出：' + (res.path || path), 'ok');
+    }
+  } catch (e) {
+    showToast('导出失败: ' + e, 'err');
+  }
+}
+
+async function importMappingInteractive(source) {
+  try {
+    const filePath = await pywebview.api.pick_open_mapping();
+    if (!filePath) return;
+    const total = tables.rows.length + tables.banks.length + tables.others.length;
+    if (source === 'mask' && total > 0) {
+      pendingImportPath = filePath;
+      const name = filePath.split(/[\\/]/).pop() || filePath;
+      document.getElementById('importModeDesc').innerHTML =
+        `即将导入 <span class="mono">${escapeHtml(name)}</span>。<br>当前本机已有 <b>${total}</b> 条映射记录，请选择导入方式：`;
+      document.getElementById('importModeModal').classList.add('show');
+      return;
+    }
+    const mode = total === 0 ? 'replace' : (document.getElementById('importMode')?.value || 'replace');
+    await executeImportMapping(filePath, mode);
+  } catch (e) {
+    showToast('导入失败: ' + e, 'err');
+  }
+}
+
+function closeImportModeModal() {
+  const m = document.getElementById('importModeModal');
+  if (m) m.classList.remove('show');
+  pendingImportPath = '';
+}
+
+async function confirmImportMode(mode) {
+  const filePath = pendingImportPath;
+  closeImportModeModal();
+  if (!filePath) return;
+  await executeImportMapping(filePath, mode);
+}
+
+async function executeImportMapping(filePath, mode) {
+  try {
+    const savePath = (document.getElementById('rulesPath')?.value || '').trim();
+    const res = await pywebview.api.import_mapping_file(filePath, mode, savePath);
+    if (!res || res.error) {
+      showToast('导入失败: ' + ((res && res.error) || '未知错误'), 'err');
+      return;
+    }
+    if (res.tables) {
+      tables = {
+        rows: res.tables.rows || [],
+        banks: res.tables.banks || [],
+        others: res.tables.others || [],
+      };
+    }
+    if (res.saved_path) {
+      document.getElementById('rulesPath').value = res.saved_path;
+    }
+    selectedIndex = -1;
+    renderTabs();
+    renderRules();
+    updateMappingSummary({ dirty: false });
+    const warnings = res.warnings || [];
+    renderImportWarnings(warnings);
+    const added = typeof res.added === 'number'
+      ? res.added
+      : (tables.rows.length + tables.banks.length + tables.others.length);
+    const dups = res.skipped_dups || 0;
+    let msg = mode === 'append'
+      ? `追加导入成功：新增 ${added} 条`
+      : `导入成功：共 ${added} 条`;
+    if (dups > 0) msg += `，跳过重复 ${dups} 条`;
+    msg += '（已自动保存到本机）';
+    if (warnings.length > 0) msg += `，另有 ${warnings.length} 条提示`;
+    showToast(msg, 'ok');
+  } catch (e) {
+    showToast('导入失败: ' + e, 'err');
+  }
+}
+
+function splitPasteLine(line) {
+  if (line.includes('\t')) {
+    return line.split('\t').map(c => c.trim());
+  }
+  const cols = [];
+  let cur = '';
+  let inQuote = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuote && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQuote = !inQuote;
+    } else if (!inQuote && (ch === ',' || ch === '，')) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
+function isHeaderPasteRow(parts) {
+  const headerWords = new Set([
+    '序号', '编号', 'id', 'seq',
+    '公司名称', '公司全称', '机构名称', '名称', '全称',
+    '公司简称', '简称',
+    '银行账号', '账号', '卡号', '开户行', '开户银行',
+    '内容', '敏感内容', '原文', '文本', '类型', '分类',
+    '代号', '脱敏代号', '替换代号', '备注', '说明'
+  ]);
+  const nonEmpty = parts.filter(Boolean);
+  if (nonEmpty.length < 2) return false;
+  let hits = 0;
+  nonEmpty.forEach(p => { if (headerWords.has(p.toLowerCase())) hits++; });
+  return hits >= 2;
+}
+
+function mappingRowKey(tabKey, row) {
+  if (tabKey === 'rows') return `${(row.full || '').toLowerCase()}|${(row.short || '').toLowerCase()}|${(row.code || '').toLowerCase()}`;
+  if (tabKey === 'banks') return `${(row.account || '').toLowerCase()}|${(row.bank || '').toLowerCase()}|${(row.code || '').toLowerCase()}`;
+  return `${(row.text || '').toLowerCase()}|${(row.kind || '').toLowerCase()}|${(row.code || '').toLowerCase()}`;
+}
+
+function parsePastedRows(rawText, tabKey) {
+  const lines = String(rawText || '').split(/\r?\n/);
+  const existingKeys = new Set((tables[tabKey] || []).map(r => mappingRowKey(tabKey, r)));
+  const seenKeys = new Set();
+  const parsed = [];
+  let skippedEmpty = 0;
+  let skippedHeader = 0;
+  let skippedInvalid = 0;
+  let skippedDup = 0;
+  const cols = TABLE_SPECS[tabKey].cols; // [seq, k1, k2, code, note]
+  const k1 = cols[1][0];
+  const k2 = cols[2][0];
+  const kCode = cols[3][0];
+  const kNote = cols[4][0];
+  let seqNum = parseInt(nextSeq(), 10) || 1;
+
+  for (const rawLine of lines) {
+    if (!rawLine.trim()) { skippedEmpty++; continue; }
+    const parts = splitPasteLine(rawLine);
+    while (parts.length > 0 && parts[parts.length - 1] === '') parts.pop();
+    if (!parts.length) { skippedEmpty++; continue; }
+    if (isHeaderPasteRow(parts)) { skippedHeader++; continue; }
+    if (parts.length < 2) { skippedInvalid++; continue; }
+
+    let seq = '', v1 = '', v2 = '', code = '', note = '';
+    const firstIsShortNum = /^\d{1,5}$/.test(parts[0]);
+
+    if (parts.length >= 5) {
+      [seq, v1, v2, code, note] = parts;
+    } else if (parts.length === 4) {
+      const treatFirstAsSeq = tabKey === 'banks'
+        ? (firstIsShortNum && /^\d{6,}$/.test((parts[1] || '').replace(/[\s-]/g, '')))
+        : (firstIsShortNum && !!parts[1]);
+      if (treatFirstAsSeq) {
+        [seq, v1, v2, code] = parts;
+      } else {
+        [v1, v2, code, note] = parts;
+      }
+    } else if (parts.length === 3) {
+      const treatFirstAsSeq = tabKey === 'banks'
+        ? (firstIsShortNum && /^\d{6,}$/.test((parts[1] || '').replace(/[\s-]/g, '')))
+        : (firstIsShortNum && !!parts[1]);
+      if (treatFirstAsSeq) {
+        [seq, v1, code] = parts;
+      } else {
+        [v1, v2, code] = parts;
+      }
+    } else {
+      [v1, code] = parts;
+    }
+
+    if (!v1 && !v2) { skippedInvalid++; continue; }
+    if (!code) { skippedInvalid++; continue; }
+
+    const row = {
+      seq: seq || String(seqNum),
+      [k1]: v1 || '',
+      [k2]: v2 || '',
+      [kCode]: code || '',
+      [kNote]: note || '',
+    };
+    const key = mappingRowKey(tabKey, row);
+    if (existingKeys.has(key) || seenKeys.has(key)) {
+      skippedDup++;
+      continue;
+    }
+    seenKeys.add(key);
+    if (!seq) seqNum++;
+    parsed.push(row);
+  }
+
+  return { rows: parsed, skippedEmpty, skippedHeader, skippedInvalid, skippedDup };
+}
+
+function openPasteModal() {
+  const s = spec();
+  document.getElementById('pasteModalTitle').textContent = `批量粘贴到「${s.name}」`;
+  const hints = {
+    rows: '推荐列顺序：<b>公司名称 [Tab] 公司简称 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列、3 列「名称/简称/代号」，或 2 列「公司名称 [Tab] 代号」）。',
+    banks: '推荐列顺序：<b>银行账号 [Tab] 开户行 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列，或 2 列「银行账号 [Tab] 代号」）。',
+    others: '推荐列顺序：<b>内容 [Tab] 类型 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列，或 2 列「内容 [Tab] 代号」）。',
+  };
+  document.getElementById('pasteFormatHint').innerHTML =
+    (hints[currentTab] || '') + '<br>支持直接从 Excel / WPS 复制粘贴（Tab 或逗号分隔），自动忽略表头行、空行并去重。';
+  const ta = document.getElementById('pasteTextarea');
+  ta.value = '';
+  updatePastePreview();
+  document.getElementById('pasteModal').classList.add('show');
+  setTimeout(() => ta.focus(), 40);
+}
+
+function closePasteModal() {
+  const m = document.getElementById('pasteModal');
+  if (m) m.classList.remove('show');
+}
+
+function updatePastePreview() {
+  const raw = document.getElementById('pasteTextarea').value;
+  const parsed = parsePastedRows(raw, currentTab);
+  lastParsedPaste = parsed;
+  const infoEl = document.getElementById('pastePreviewInfo');
+  const wrap = document.getElementById('pastePreviewWrap');
+  const btn = document.getElementById('pasteSubmitBtn');
+
+  if (!raw.trim()) {
+    infoEl.textContent = '请粘贴数据行，系统会自动识别列结构并跳过表头。';
+    wrap.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = '追加到当前分类';
+    return;
+  }
+
+  const notes = [];
+  if (parsed.skippedHeader) notes.push(`跳过表头 ${parsed.skippedHeader} 行`);
+  if (parsed.skippedDup) notes.push(`自动去重 ${parsed.skippedDup} 行`);
+  if (parsed.skippedInvalid) notes.push(`格式不完整跳过 ${parsed.skippedInvalid} 行`);
+  infoEl.textContent = `已识别 ${parsed.rows.length} 条有效数据` + (notes.length ? `（${notes.join('，')}）` : '');
+
+  btn.disabled = parsed.rows.length === 0;
+  btn.textContent = parsed.rows.length > 0 ? `追加 ${parsed.rows.length} 条到「${spec().name}」` : '追加到当前分类';
+
+  if (parsed.rows.length > 0) {
+    const cols = spec().cols;
+    document.getElementById('pastePreviewHead').innerHTML = cols.map(([, l]) => `<th>${escapeHtml(l)}</th>`).join('');
+    const sample = parsed.rows.slice(0, 6);
+    const rowsHtml = sample.map(r =>
+      '<tr>' + cols.map(([k], idx) =>
+        `<td class="${idx === 0 ? 'mono' : ''}" title="${escapeHtml(r[k] || '')}">${escapeHtml(r[k] || '')}</td>`
+      ).join('') + '</tr>'
+    ).join('');
+    const moreHtml = parsed.rows.length > sample.length
+      ? `<tr class="empty-row"><td colspan="${cols.length}">…其余 ${parsed.rows.length - sample.length} 条将在确认后一并追加</td></tr>`
+      : '';
+    document.getElementById('pastePreviewBody').innerHTML = rowsHtml + moreHtml;
+    wrap.style.display = '';
+  } else {
+    wrap.style.display = 'none';
+  }
+}
+
+async function submitPasteModal() {
+  const parsed = lastParsedPaste;
+  if (!parsed || !parsed.rows.length) {
+    showToast('没有可追加的有效数据行', 'err');
+    return;
+  }
+  const target = curRows();
+  parsed.rows.forEach(r => target.push(r));
+  const added = parsed.rows.length;
+  const dups = parsed.skippedDup || 0;
+  const autoSave = document.getElementById('pasteAutoSave')?.checked;
+  closePasteModal();
+  renderTabs();
+  renderRules();
+  if (autoSave && document.getElementById('rulesPath')?.value.trim()) {
+    const saved = await saveConfig(true);
+    updateMappingSummary({ dirty: !saved });
+    let msg = `已追加 ${added} 条到「${spec().name}」`;
+    if (dups > 0) msg += `，去重 ${dups} 条`;
+    msg += saved ? '（已自动保存到本机）' : '（自动保存失败，请手动点保存）';
+    showToast(msg, saved ? 'ok' : 'err');
+  } else {
+    updateMappingSummary({ dirty: true });
+    let msg = `已追加 ${added} 条到「${spec().name}」` + (dups > 0 ? `，去重 ${dups} 条` : '') + '，请点击「保存映射表」';
+    showToast(msg, 'ok');
+  }
+}
+
 async function chooseRules() {
   const p = await pywebview.api.pick_open_json();
   if (p) { document.getElementById('rulesPath').value = p; await loadRules(); }
@@ -2300,34 +3029,34 @@ async function chooseRules() {
 async function loadRules(silent) {
   const path = document.getElementById('rulesPath').value;
   const res = await pywebview.api.load_rules(path);
-  const hint = document.getElementById('rulesHint');
   if (res && res.error) {
-    hint.textContent = silent ? '未找到映射配置（可点击「展开编辑」录入，或「导入映射表」选择已有文件）' : '加载失败：' + res.error;
+    const errMsg = silent ? '尚未导入公司映射表（可下载模板或导入已有表格）' : '加载失败：' + res.error;
+    updateMappingSummary({ customHint: errMsg });
     if (!silent) showToast('加载失败: ' + res.error, 'err');
     return;
   }
   if (res && res.tables) {
     tables = { rows: res.tables.rows || [], banks: res.tables.banks || [],
                others: res.tables.others || [] };
-    const c = res.counts || {};
-    const stat = `公司 ${c.rows || 0} · 银行 ${c.banks || 0} · 其他 ${c.others || 0}`;
-    hint.textContent = (res.missing ? '尚未导入映射表（当前为空）：' : '已加载：') + stat;
+    selectedIndex = -1;
     renderTabs();
     renderRules();
+    updateMappingSummary({ dirty: false });
     if (!silent) showToast('已加载映射配置', 'ok');
   }
 }
 
 function newMapping() {
   if (tables.rows.length + tables.banks.length + tables.others.length) {
-    if (!confirm('当前映射表尚未保存也可能被丢弃，确定新建空表？')) return;
+    if (!confirm('确定清空当前全部映射表内容？（清空后点击「保存映射表」才会覆盖磁盘文件）')) return;
   }
   tables = { rows: [], banks: [], others: [] };
   selectedIndex = -1;
   renderTabs();
   renderRules();
-  document.getElementById('rulesHint').textContent = '已新建空表：请录入或导入映射表后点「保存配置」';
-  showToast('已新建空映射表');
+  dismissImportWarnings();
+  updateMappingSummary({ customHint: '已清空映射表：可重新导入或录入后点「保存映射表」' });
+  showToast('已清空映射表');
 }
 
 function nextSeq() {
@@ -2361,18 +3090,23 @@ function submitModal() {
   spec().cols.forEach(([k]) => r[k] = document.getElementById('f_' + k).value.trim());
   if (!Object.values(r).some(v => v)) { showToast('请至少填写一个字段', 'err'); return; }
   if (editIndex === -1) curRows().push(r); else curRows()[editIndex] = r;
-  closeModal(); renderTabs(); renderRules();
+  closeModal(); renderTabs(); renderRules(); updateMappingSummary({ dirty: true });
 }
 function delRow() {
   if (selectedIndex < 0) { showToast('请先单击选中要删除的行', 'err'); return; }
-  curRows().splice(selectedIndex, 1); selectedIndex = -1; renderTabs(); renderRules();
+  curRows().splice(selectedIndex, 1); selectedIndex = -1; renderTabs(); renderRules(); updateMappingSummary({ dirty: true });
 }
-async function saveConfig() {
+async function saveConfig(silent) {
   const p = document.getElementById('rulesPath').value;
-  if (!p) { showToast('请先指定映射文件路径', 'err'); return; }
+  if (!p) { if (!silent) showToast('请先指定映射文件路径', 'err'); return false; }
   const res = await pywebview.api.save_config(p, JSON.stringify(tables));
-  if (res && res.ok) showToast('映射配置已保存: ' + p, 'ok');
-  else if (res && res.error) showToast('保存失败: ' + res.error, 'err');
+  if (res && res.ok) {
+    updateMappingSummary({ dirty: false });
+    if (!silent) showToast('映射表已保存到本机', 'ok');
+    return true;
+  }
+  if (res && res.error && !silent) showToast('保存失败: ' + res.error, 'err');
+  return false;
 }
 
 async function chooseInput() {
@@ -2490,22 +3224,79 @@ async function scanInput() {
     + '。取消勾选的项目将保持原样不脱敏。';
 }
 
-// ---- 高级规则配置 ----
+// ---- 通用识别规则配置 ----
 const BUILTIN_RULE_IDS = new Set(['id_card', 'bank_card', 'phone', 'email']);
+const BUILTIN_RULE_DESC = {
+  id_card: '自动识别 18 位中国大陆身份证号',
+  bank_card: '自动识别 12～25 位银行卡号 / 长账号',
+  phone: '自动识别 11 位中国大陆手机号',
+  email: '自动识别常见电子邮箱地址',
+};
+const BUILTIN_SAMPLE_VAL = {
+  id_card: '110101199001011234',
+  bank_card: '6222021234567890123',
+  phone: '13812345678',
+  email: 'zhangsan@example.com',
+};
+const FORMAT_PRESETS = [
+  { key: 'landline', name: '固定电话（区号-号码）', pattern: '(?:0\\d{2,3}-)?[1-9]\\d{6,7}', prefix: '固话_', sample: '0755-88886666' },
+  { key: 'plate', name: '中国大陆车牌号', pattern: '[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-HJ-NP-Z0-9]{4,5}[A-HJ-NP-Z0-9挂学警港澳]', prefix: '车牌_', sample: '粤B12345' },
+  { key: 'uscc', name: '统一社会信用代码（18位）', pattern: '[0-9A-HJ-NPQRTUWXY]{2}\\d{6}[0-9A-HJ-NPQRTUWXY]{10}', prefix: '税号_', sample: '91440300MA5D12345X' },
+  { key: 'order', name: '单据 / 订单编号（如 ORD-2026001）', pattern: '[A-Z]{2,6}-\\d{4,12}', prefix: '单号_', sample: 'ORD-2026001' },
+  { key: 'ip', name: 'IP 地址', pattern: '\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b', prefix: 'IP_', sample: '192.168.1.100' },
+];
+const PH_PRESET_VALUES = new Set(['{prefix}{seq:03}', '{prefix}{seq}', '[{prefix}{seq:03}]']);
 let patternsCfg = null;
 let patternsPath = '';
 let patternsLoaded = false;
 let patternsSelected = -1;
 let patternEditIndex = -1;
+let patternEditIsNew = false;
 
 function formatPatternsHint(res, path) {
   if (res && res.builtin) {
-    return '当前使用内置默认规则（日常可直接使用；保存后将写入 ' + path + '）';
+    return '系统内置默认规则（开箱即用，修改保存后将自动存至本机）';
   }
   if (res && res.is_external) {
-    return '已加载外部配置文件：' + path + '（重启后自动沿用）';
+    return '外部配置文件：' + path + '（重启后自动沿用）';
   }
-  return '已加载本地配置：' + path;
+  return '本机已保存的自定义规则';
+}
+
+function togglePatternsFilePanel() {
+  const p = document.getElementById('patternsFilePanel');
+  if (!p) return;
+  const show = p.style.display === 'none';
+  p.style.display = show ? '' : 'none';
+  document.getElementById('togglePatFileBtn').textContent = show ? '收起文件管理' : '管理配置文件';
+}
+
+function togglePhAdvanced() {
+  const p = document.getElementById('phAdvBox');
+  if (!p) return;
+  const show = p.style.display === 'none';
+  p.style.display = show ? '' : 'none';
+  document.getElementById('togglePhAdvBtn').textContent = show ? '收起模板语法' : '展开自定义模板语法';
+}
+
+function toggleSurnamesPanel() {
+  const p = document.getElementById('surnamesPanel');
+  if (!p) return;
+  const show = p.style.display === 'none';
+  p.style.display = show ? '' : 'none';
+  document.getElementById('toggleSurnamesBtn').textContent = show ? '收起姓氏表' : '展开姓氏表';
+}
+
+function onPhPresetChange() {
+  const sel = document.getElementById('phTemplatePreset');
+  if (!sel) return;
+  if (sel.value === 'custom') {
+    document.getElementById('phAdvBox').style.display = '';
+    document.getElementById('togglePhAdvBtn').textContent = '收起模板语法';
+  } else {
+    document.getElementById('phTemplate').value = sel.value;
+  }
+  updatePhPreview();
 }
 
 function syncBuiltinsFromPatterns() {
@@ -2550,7 +3341,7 @@ async function loadPatterns(silent) {
 }
 
 async function resetBuiltinPatterns() {
-  if (!confirm('确定恢复为程序内置的默认规则、占位符与人名词库？')) return;
+  if (!confirm('确定恢复为程序内置的默认规则、代号样式与人名词库？')) return;
   const res = await pywebview.api.reset_builtin_patterns();
   if (!res || res.error) { showToast('恢复失败: ' + ((res && res.error) || '未知错误'), 'err'); return; }
   patternsCfg = res.config;
@@ -2559,40 +3350,60 @@ async function resetBuiltinPatterns() {
   patternsSelected = -1;
   document.getElementById('patternsPath').value = patternsPath;
   document.getElementById('patternsHint').textContent =
-    '已恢复内置默认规则（点击「保存配置」可覆盖 ' + patternsPath + '）';
+    '已恢复为系统默认规则（点页面底部「保存设置」即可永久覆盖）';
   renderPatternsForm();
   renderPatternTable();
   syncBuiltinsFromPatterns();
-  showToast('已恢复内置默认规则', 'ok');
+  showToast('已恢复系统默认规则', 'ok');
+}
+
+function formatCodeSample(prefix) {
+  const tpl = (document.getElementById('phTemplate')?.value || '').trim() || '{prefix}{seq:03}';
+  return tpl.replace('{prefix}', prefix).replace('{seq:03}', '001').replace('{seq}', '1');
 }
 
 function updatePhPreview() {
-  const tpl = document.getElementById('phTemplate').value.trim() || '{prefix}{seq:03}';
   const def = document.getElementById('phDefaultPrefix').value.trim() || '字段_';
   const nam = document.getElementById('phNamePrefix').value.trim() || '人物_';
   const tail = document.getElementById('phTailSuffix').value.trim() || '(尾号{tail})';
   const len = Math.max(1, Math.min(8, parseInt(document.getElementById('phTailLen').value, 10) || 4));
   const sampleTail = '12345678'.slice(-len);
-  const fmt = (p) => tpl.replace('{prefix}', p).replace('{seq:03}', '001').replace('{seq}', '1');
   document.getElementById('phPreview').innerHTML =
-    `<span class="token-chip">${escapeHtml(fmt(def))}</span> `
-    + `<span class="token-chip">${escapeHtml(fmt(nam))}</span> `
-    + `<span class="token-chip">${escapeHtml(fmt('账号_') + tail.replace('{tail}', sampleTail))}</span>`;
+    `<span class="token-chip">张三 → ${escapeHtml(formatCodeSample(nam))}</span> `
+    + `<span class="token-chip">敏感词 → ${escapeHtml(formatCodeSample(def))}</span> `
+    + `<span class="token-chip">尾号模式 → ${escapeHtml(formatCodeSample('账号_') + tail.replace('{tail}', sampleTail))}</span>`;
 }
 
 function renderPatternsForm() {
   if (!patternsCfg) return;
   const ph = patternsCfg.placeholder || {};
-  document.getElementById('phTemplate').value = ph.code_template || '';
-  document.getElementById('phDefaultPrefix').value = ph.default_prefix || '';
-  document.getElementById('phNamePrefix').value = ph.name_prefix || '';
-  document.getElementById('phTailSuffix').value = ph.tail_suffix || '';
-  document.getElementById('phTailLen').value = ph.tail_len || 4;
+  const tpl = ph.code_template || '{prefix}{seq:03}';
+  document.getElementById('phTemplate').value = tpl;
+  const presetSel = document.getElementById('phTemplatePreset');
+  if (presetSel) {
+    presetSel.value = PH_PRESET_VALUES.has(tpl) ? tpl : 'custom';
+  }
+  document.getElementById('phDefaultPrefix').value = ph.default_prefix || '字段_';
+  document.getElementById('phNamePrefix').value = ph.name_prefix || '人物_';
+  document.getElementById('phTailSuffix').value = ph.tail_suffix || '(尾号{tail})';
+  const tailLenEl = document.getElementById('phTailLen');
+  const tailLenVal = String(ph.tail_len || 4);
+  if (tailLenEl) {
+    const hasOpt = Array.from(tailLenEl.options).some(o => o.value === tailLenVal);
+    if (!hasOpt) {
+      const opt = document.createElement('option');
+      opt.value = tailLenVal;
+      opt.textContent = `保留后 ${tailLenVal} 位`;
+      tailLenEl.appendChild(opt);
+    }
+    tailLenEl.value = tailLenVal;
+  }
   updatePhPreview();
   document.getElementById('patternsIgnore').value = (patternsCfg.ignore_words || []).join('，');
   updateWordCount('patternsIgnore', 'patternsIgnoreCount');
   const ner = patternsCfg.ner || {};
   document.getElementById('nerNonNames').value = (ner.non_name_words || []).join('，');
+  updateWordCount('nerNonNames', 'nerNonNamesCount');
   document.getElementById('nerSurnames').value = ner.surnames || '';
   document.getElementById('nerCompounds').value = (ner.compound_surnames || []).join('，');
 }
@@ -2602,9 +3413,42 @@ function getActionType(action) {
   return a.type || a.kind || 'code';
 }
 
-function actionLabel(action) {
-  const t = getActionType(action);
-  return { code: '代号', mask: '掩码', placeholder: '固定占位', remove: '删除' }[t] || t;
+function previewRuleMask(sample, action) {
+  const s = String(sample || '示例敏感内容1234');
+  const chars = Array.from(s);
+  const head = Math.min(parseInt(action.keep_head, 10) || 0, chars.length);
+  const tail = Math.min(parseInt(action.keep_tail, 10) || 0, Math.max(0, chars.length - head));
+  const mid = Math.max(3, chars.length - head - tail);
+  const ch = (action.mask_char || '*').slice(0, 1) || '*';
+  return chars.slice(0, head).join('') + ch.repeat(Math.min(mid, 6)) + (tail ? chars.slice(-tail).join('') : '');
+}
+
+function describeRuleTarget(r) {
+  if (BUILTIN_RULE_DESC[r.id]) return BUILTIN_RULE_DESC[r.id];
+  if (r.kind === 'literal') {
+    return r.pattern ? `文字「${r.pattern}」` : '（未填写敏感词）';
+  }
+  const preset = FORMAT_PRESETS.find(p => p.pattern === r.pattern);
+  if (preset) return `格式：${preset.name}`;
+  return r.pattern ? `自定义格式（${r.pattern}）` : '（未填写匹配格式）';
+}
+
+function describeRuleEffect(r) {
+  const a = r.action || {};
+  const t = getActionType(a);
+  const prefix = r.prefix || (patternsCfg?.placeholder?.default_prefix) || '字段_';
+  if (t === 'mask') {
+    const sample = BUILTIN_SAMPLE_VAL[r.id] || (r.kind === 'literal' && r.pattern ? r.pattern : '13812345678');
+    return `打码：${previewRuleMask(sample, a)}`;
+  }
+  if (t === 'placeholder') {
+    return `固定为「${a.replacement || '[已脱敏]'}」`;
+  }
+  if (t === 'remove') {
+    return '直接删除原文';
+  }
+  const code = formatCodeSample(prefix);
+  return `代号 ${code}${a.reversible ? '（可还原）' : ''}`;
 }
 
 function renderPatternTable() {
@@ -2613,7 +3457,7 @@ function renderPatternTable() {
   body.innerHTML = '';
   const list = patternsCfg.rules || [];
   if (!list.length) {
-    body.innerHTML = '<tr class="empty-row"><td colspan="9">暂无识别规则</td></tr>';
+    body.innerHTML = '<tr class="empty-row"><td colspan="6">暂无识别规则，可点击上方「+ 添加敏感词」新增</td></tr>';
     return;
   }
   list.forEach((r, i) => {
@@ -2623,19 +3467,18 @@ function renderPatternTable() {
       patternsSelected = i;
       document.querySelectorAll('#patternBody tr').forEach((row, idx) => row.classList.toggle('selected', idx === i));
     };
-    tr.ondblclick = () => editPatternRule(i);
-    const aType = getActionType(r.action);
-    const revText = r.action && r.action.reversible ? '可逆' : (aType === 'code' ? '不可逆' : '—');
+    tr.ondblclick = () => editPatternRule(i, false);
+    const targetDesc = describeRuleTarget(r);
+    const effectDesc = describeRuleEffect(r);
     const lvText = formatRuleLevels(r.levels);
+    const isBuiltin = BUILTIN_RULE_IDS.has(r.id);
+    const nameBadge = isBuiltin ? ' <span class="badge" style="margin-left:4px">内置</span>' : '';
     tr.innerHTML = `<td onclick="event.stopPropagation()"><label class="switch switch-sm"><input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleRuleEnabled(${i}, this.checked)"><span class="switch-track"></span></label></td>`
-      + `<td class="mono">${escapeHtml(r.id || '')}</td>`
-      + `<td title="${escapeHtml(r.label || '')}">${escapeHtml(r.label || '')}</td>`
-      + `<td><span class="badge">${r.kind === 'literal' ? '关键词' : '正则'}</span></td>`
-      + `<td class="mono" title="${escapeHtml(r.pattern || '')}">${escapeHtml(r.pattern || '')}</td>`
+      + `<td title="${escapeHtml(r.label || r.id || '')}">${escapeHtml(r.label || r.id || '')}${nameBadge}</td>`
+      + `<td title="${escapeHtml(r.pattern || targetDesc)}">${escapeHtml(targetDesc)}</td>`
+      + `<td><span class="badge ${getActionType(r.action) === 'code' ? 'accent' : ''}">${escapeHtml(effectDesc)}</span></td>`
       + `<td><span class="badge">${escapeHtml(lvText)}</span></td>`
-      + `<td><span class="badge ${aType === 'code' ? 'accent' : ''}">${escapeHtml(actionLabel(r.action))}</span></td>`
-      + `<td>${revText}</td>`
-      + `<td class="mono">${r.priority ?? 100}</td>`;
+      + `<td onclick="event.stopPropagation()"><button class="btn btn-sm btn-ghost" style="padding:3px 8px" onclick="editPatternRule(${i}, false)">编辑</button></td>`;
     body.appendChild(tr);
   });
 }
@@ -2652,11 +3495,11 @@ function addPatternRule(kind) {
   const ruleKind = kind === 'regex' ? 'regex' : 'literal';
   patternsCfg.rules.push({
     id: 'rule_' + Date.now(),
-    label: ruleKind === 'regex' ? '自定义正则规则' : '自定义关键词规则',
+    label: ruleKind === 'regex' ? '自定义格式规则' : '自定义敏感词',
     kind: ruleKind,
     pattern: '',
     capture_group: null,
-    prefix: '字段_',
+    prefix: (patternsCfg.placeholder && patternsCfg.placeholder.default_prefix) || '字段_',
     enabled: true,
     levels: [1, 2],
     case_sensitive: false,
@@ -2665,145 +3508,264 @@ function addPatternRule(kind) {
     context_words: [],
     context_chars: 12,
     priority: 100,
-    action: { type: 'code', reversible: true, keep_head: 0, keep_tail: 0, mask_char: '', replacement: '' },
+    action: { type: 'code', reversible: true, keep_head: 3, keep_tail: 4, mask_char: '*', replacement: '[已脱敏]' },
   });
   patternsSelected = patternsCfg.rules.length - 1;
-  renderPatternTable();
-  editPatternRule(patternsSelected);
+  editPatternRule(patternsSelected, true);
 }
 
 function delPatternRule() {
   if (patternsSelected < 0) { showToast('请先单击选中一条规则', 'err'); return; }
+  const r = patternsCfg.rules[patternsSelected];
+  if (r && BUILTIN_RULE_IDS.has(r.id)) {
+    if (!confirm(`「${r.label || r.id}」是内置规则，建议直接关闭开关即可。确定要彻底删除？`)) return;
+  }
   patternsCfg.rules.splice(patternsSelected, 1);
   patternsSelected = -1;
   renderPatternTable();
   syncBuiltinsFromPatterns();
 }
 
-function editPatternRule(i) {
+function applyFormatPreset(key) {
+  const p = FORMAT_PRESETS.find(item => item.key === key);
+  if (!p) return;
+  document.getElementById('pf_label').value = p.name;
+  document.getElementById('pf_pattern').value = p.pattern;
+  document.getElementById('pf_prefix').value = p.prefix;
+  document.getElementById('pf_kind').value = 'regex';
+  updatePatternModalFields();
+}
+
+function togglePatternAdvFields() {
+  const el = document.getElementById('pf_adv_box');
+  if (!el) return;
+  const show = el.style.display === 'none';
+  el.style.display = show ? '' : 'none';
+  document.getElementById('pf_adv_btn').textContent = show ? '收起专业选项' : '展开专业选项（ID / 校验 / 捕获组等）';
+}
+
+function updatePatternModalFields() {
+  const kind = document.getElementById('pf_kind')?.value || 'literal';
+  const aType = document.getElementById('pf_action_type')?.value || 'code';
+  const patLabel = document.getElementById('pf_pattern_label');
+  const patInput = document.getElementById('pf_pattern');
+  const presetRow = document.getElementById('pf_preset_row');
+  if (patLabel && patInput) {
+    if (kind === 'literal') {
+      patLabel.textContent = '要隐藏的敏感词（原文中出现该词就会被替换）';
+      patInput.placeholder = '例如：内部项目代号、机密报价';
+      patInput.classList.remove('mono');
+    } else {
+      patLabel.textContent = '识别格式（可直接点上方常见格式，或填写正则表达式）';
+      patInput.placeholder = '例如：[A-Z]{2,6}-\\d{4,12}';
+      patInput.classList.add('mono');
+    }
+  }
+  if (presetRow) presetRow.style.display = kind === 'regex' ? '' : 'none';
+
+  const boxCode = document.getElementById('pf_act_code');
+  const boxMask = document.getElementById('pf_act_mask');
+  const boxPlaceholder = document.getElementById('pf_act_placeholder');
+  if (boxCode) boxCode.style.display = aType === 'code' ? '' : 'none';
+  if (boxMask) boxMask.style.display = aType === 'mask' ? '' : 'none';
+  if (boxPlaceholder) boxPlaceholder.style.display = aType === 'placeholder' ? '' : 'none';
+
+  // 实时预览脱敏效果
+  const prevEl = document.getElementById('pf_live_preview');
+  if (!prevEl) return;
+  const rawPat = (patInput?.value || '').trim();
+  const matchedPreset = FORMAT_PRESETS.find(p => p.pattern === rawPat);
+  const curRule = patternsCfg?.rules?.[patternEditIndex];
+  const sampleOrig = (curRule && BUILTIN_SAMPLE_VAL[curRule.id])
+    || (matchedPreset && matchedPreset.sample)
+    || (kind === 'literal' && rawPat ? rawPat : '13812345678');
+  let sampleOut = '';
+  if (aType === 'code') {
+    const prefix = (document.getElementById('pf_prefix')?.value || '').trim() || '字段_';
+    sampleOut = formatCodeSample(prefix);
+  } else if (aType === 'mask') {
+    sampleOut = previewRuleMask(sampleOrig, {
+      keep_head: document.getElementById('pf_keep_head')?.value,
+      keep_tail: document.getElementById('pf_keep_tail')?.value,
+      mask_char: document.getElementById('pf_mask_char')?.value,
+    });
+  } else if (aType === 'placeholder') {
+    sampleOut = (document.getElementById('pf_replacement')?.value || '').trim() || '[已脱敏]';
+  } else {
+    sampleOut = '（空，原文直接删除）';
+  }
+  prevEl.innerHTML = `<span class="token-chip">${escapeHtml(sampleOrig)}</span> → <span class="token-chip">${escapeHtml(sampleOut)}</span>`;
+}
+
+function editPatternRule(i, isNew) {
   patternEditIndex = i;
+  patternEditIsNew = !!isNew;
   const r = patternsCfg.rules[i];
   const a = r.action || {};
   const aType = getActionType(a);
   const lvArr = Array.isArray(r.levels) && r.levels.length ? r.levels : [1, 2, 3];
   const hasLv = (n) => lvArr.includes(n);
-  document.getElementById('patternModalTitle').textContent = '编辑规则 · ' + (r.label || r.id || '');
+  const vals = new Set(r.validators || []);
+  const isLiteral = r.kind === 'literal';
+  document.getElementById('patternModalTitle').textContent = isNew
+    ? (isLiteral ? '添加敏感词' : '添加常见格式 / 高级规则')
+    : ('编辑规则 · ' + (r.label || r.id || ''));
+
+  const presetChips = FORMAT_PRESETS.map(p =>
+    `<button type="button" class="btn btn-sm btn-ghost" style="padding:3px 9px;font-size:12px" onclick="applyFormatPreset('${p.key}')">${escapeHtml(p.name)}</button>`
+  ).join('');
+
   const box = document.getElementById('patternModalFields');
   box.innerHTML = `
-    <div class="form-grid-2">
-      <div class="field-group">
-        <label>规则 ID</label>
-        <input type="text" class="mono" id="pf_id" value="${escapeHtml(String(r.id || ''))}">
-      </div>
-      <div class="field-group">
-        <label>名称</label>
-        <input type="text" id="pf_label" value="${escapeHtml(String(r.label || ''))}">
-      </div>
+    <div class="field-group" id="pf_preset_row" style="${isLiteral ? 'display:none' : ''}">
+      <label>一键套用常见格式（不用自己写公式）</label>
+      <div class="row" style="flex-wrap:wrap;gap:6px;padding-top:2px">${presetChips}</div>
     </div>
-    <div class="form-grid-3">
+    <div class="field-group">
+      <label>规则名称（方便自己辨认）</label>
+      <input type="text" id="pf_label" value="${escapeHtml(String(r.label || ''))}" placeholder="例如：项目代号、固定电话">
+    </div>
+    <div class="field-group">
+      <label id="pf_pattern_label">要隐藏的敏感词</label>
+      <input type="text" id="pf_pattern" value="${escapeHtml(String(r.pattern || ''))}" oninput="updatePatternModalFields()">
+    </div>
+    <div class="field-group">
+      <label>怎么处理命中的内容</label>
+      <select id="pf_action_type" onchange="updatePatternModalFields()">
+        <option value="code" ${aType === 'code' ? 'selected' : ''}>变成编号代号（如 手机_001，一级保密可还原）</option>
+        <option value="mask" ${aType === 'mask' ? 'selected' : ''}>用星号打码（如 138****5678）</option>
+        <option value="placeholder" ${aType === 'placeholder' ? 'selected' : ''}>换成固定文字（如 [已脱敏]）</option>
+        <option value="remove" ${aType === 'remove' ? 'selected' : ''}>直接删除（不留痕迹）</option>
+      </select>
+    </div>
+    <div id="pf_act_code" class="form-grid-2">
       <div class="field-group">
-        <label>匹配类型</label>
-        <select id="pf_kind">
-          <option value="regex" ${r.kind !== 'literal' ? 'selected' : ''}>正则 (regex)</option>
-          <option value="literal" ${r.kind === 'literal' ? 'selected' : ''}>关键词 (literal)</option>
+        <label>代号前缀（如 订单_ 会生成 订单_001）</label>
+        <input type="text" id="pf_prefix" value="${escapeHtml(String(r.prefix || ''))}" placeholder="字段_" oninput="updatePatternModalFields()">
+      </div>
+      <div class="field-group">
+        <label>一级保密时能否用钥匙还原</label>
+        <select id="pf_reversible">
+          <option value="true" ${a.reversible ? 'selected' : ''}>可以还原（写入还原钥匙）</option>
+          <option value="false" ${!a.reversible ? 'selected' : ''}>不可还原</option>
         </select>
       </div>
+    </div>
+    <div id="pf_act_mask" class="form-grid-3" style="display:none">
       <div class="field-group">
-        <label>优先级（数值越大越优先）</label>
-        <input type="text" class="mono" id="pf_priority" value="${escapeHtml(String(r.priority ?? 100))}">
+        <label>开头保留几位</label>
+        <input type="text" class="mono" id="pf_keep_head" value="${escapeHtml(String(a.keep_head ?? 3))}" oninput="updatePatternModalFields()">
       </div>
       <div class="field-group">
-        <label>捕获组序号（可留空）</label>
-        <input type="text" class="mono" id="pf_capture_group" value="${escapeHtml(String(r.capture_group ?? ''))}">
+        <label>结尾保留几位</label>
+        <input type="text" class="mono" id="pf_keep_tail" value="${escapeHtml(String(a.keep_tail ?? 4))}" oninput="updatePatternModalFields()">
+      </div>
+      <div class="field-group">
+        <label>遮挡符号</label>
+        <input type="text" class="mono" id="pf_mask_char" value="${escapeHtml(String(a.mask_char || '*'))}" placeholder="*" oninput="updatePatternModalFields()">
       </div>
     </div>
-    <div class="field-group">
-      <label>匹配内容</label>
-      <input type="text" class="mono" id="pf_pattern" value="${escapeHtml(String(r.pattern || ''))}">
+    <div id="pf_act_placeholder" class="field-group" style="display:none">
+      <label>统一替换成的文字</label>
+      <input type="text" id="pf_replacement" value="${escapeHtml(String(a.replacement || '[已脱敏]'))}" placeholder="例如：[已脱敏] 或 ***" oninput="updatePatternModalFields()">
     </div>
+    <div class="setting-note" style="margin-top:-2px">脱敏效果预览：<span id="pf_live_preview"></span></div>
     <div class="field-group">
-      <label>生效保密等级</label>
+      <label>在哪些保密等级生效</label>
       <div class="row" style="gap:16px;padding:4px 0">
         <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv1" ${hasLv(1) ? 'checked' : ''}>一级保密</label>
         <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv2" ${hasLv(2) ? 'checked' : ''}>二级保密</label>
         <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" class="chk" id="pf_lv3" ${hasLv(3) ? 'checked' : ''}>三级保密</label>
       </div>
     </div>
-    <div class="form-grid-3">
-      <div class="field-group">
-        <label>替换动作</label>
-        <select id="pf_action_type">
-          <option value="code" ${aType === 'code' ? 'selected' : ''}>代号 (code)</option>
-          <option value="mask" ${aType === 'mask' ? 'selected' : ''}>掩码 (mask)</option>
-          <option value="placeholder" ${aType === 'placeholder' ? 'selected' : ''}>固定占位 (placeholder)</option>
-          <option value="remove" ${aType === 'remove' ? 'selected' : ''}>删除 (remove)</option>
-        </select>
-      </div>
-      <div class="field-group">
-        <label>代号前缀</label>
-        <input type="text" id="pf_prefix" value="${escapeHtml(String(r.prefix || ''))}">
-      </div>
-      <div class="field-group">
-        <label>是否可逆（仅一级导出钥匙）</label>
-        <select id="pf_reversible">
-          <option value="true" ${a.reversible ? 'selected' : ''}>可逆（写入还原钥匙）</option>
-          <option value="false" ${!a.reversible ? 'selected' : ''}>不可逆</option>
-        </select>
-      </div>
-    </div>
-    <div class="form-grid-3">
-      <div class="field-group">
-        <label>保留前缀位数</label>
-        <input type="text" class="mono" id="pf_keep_head" value="${escapeHtml(String(a.keep_head ?? 0))}">
-      </div>
-      <div class="field-group">
-        <label>保留后缀位数</label>
-        <input type="text" class="mono" id="pf_keep_tail" value="${escapeHtml(String(a.keep_tail ?? 0))}">
-      </div>
-      <div class="field-group">
-        <label>掩码字符</label>
-        <input type="text" class="mono" id="pf_mask_char" value="${escapeHtml(String(a.mask_char || ''))}" placeholder="默认 *">
-      </div>
-    </div>
-    <div class="field-group">
-      <label>固定占位文本（placeholder 动作）</label>
-      <input type="text" id="pf_replacement" value="${escapeHtml(String(a.replacement || ''))}">
-    </div>
-    <div class="form-grid-2">
-      <div class="field-group">
-        <label>校验器（逗号分隔：cn_id / luhn / digits）</label>
-        <input type="text" class="mono" id="pf_validators" value="${escapeHtml((r.validators || []).join(','))}">
-      </div>
-      <div class="field-group">
-        <label>上下文词（逗号分隔，需邻近出现）</label>
-        <input type="text" id="pf_context_words" value="${escapeHtml((r.context_words || []).join(','))}">
+    <div style="border-top:1px solid var(--border);padding-top:10px">
+      <button type="button" class="btn btn-sm btn-ghost" id="pf_adv_btn" onclick="togglePatternAdvFields()">展开专业选项（ID / 校验 / 捕获组等）</button>
+      <div id="pf_adv_box" style="display:none;margin-top:12px">
+        <div class="form-grid-3" style="margin-bottom:10px">
+          <div class="field-group">
+            <label>匹配方式</label>
+            <select id="pf_kind" onchange="updatePatternModalFields()">
+              <option value="literal" ${isLiteral ? 'selected' : ''}>按关键词精确匹配</option>
+              <option value="regex" ${!isLiteral ? 'selected' : ''}>按正则表达式匹配</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>内部规则 ID</label>
+            <input type="text" class="mono" id="pf_id" value="${escapeHtml(String(r.id || ''))}">
+          </div>
+          <div class="field-group">
+            <label>优先级（越大越优先）</label>
+            <input type="text" class="mono" id="pf_priority" value="${escapeHtml(String(r.priority ?? 100))}">
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-bottom:10px">
+          <div class="field-group">
+            <label>正则捕获组序号（通常留空）</label>
+            <input type="text" class="mono" id="pf_capture_group" value="${escapeHtml(String(r.capture_group ?? ''))}">
+          </div>
+          <div class="field-group">
+            <label>邻近关键词限制（可选，逗号隔开）</label>
+            <input type="text" id="pf_context_words" value="${escapeHtml((r.context_words || []).join(','))}" placeholder="仅在附近出现这些词时才生效">
+          </div>
+        </div>
+        <div class="field-group">
+          <label>附加格式校验（可选，降低误报）</label>
+          <div class="row" style="gap:16px;padding:4px 0">
+            <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px"><input type="checkbox" class="chk" id="pf_val_cn_id" ${vals.has('cn_id') ? 'checked' : ''}>身份证校验码</label>
+            <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px"><input type="checkbox" class="chk" id="pf_val_luhn" ${vals.has('luhn') ? 'checked' : ''}>银行卡校验位</label>
+            <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px"><input type="checkbox" class="chk" id="pf_val_digits" ${vals.has('digits') ? 'checked' : ''}>必须纯数字</label>
+          </div>
+        </div>
       </div>
     </div>`;
+  updatePatternModalFields();
   document.getElementById('patternModal').classList.add('show');
 }
-function closePatternModal() { document.getElementById('patternModal').classList.remove('show'); }
+function closePatternModal() {
+  const modal = document.getElementById('patternModal');
+  if (!modal || !modal.classList.contains('show')) return;
+  modal.classList.remove('show');
+  if (patternEditIsNew && patternEditIndex >= 0 && patternsCfg && Array.isArray(patternsCfg.rules)) {
+    patternsCfg.rules.splice(patternEditIndex, 1);
+    patternsSelected = -1;
+    renderPatternTable();
+  }
+  patternEditIsNew = false;
+  patternEditIndex = -1;
+}
 function submitPatternModal() {
-  const val = k => document.getElementById('pf_' + k).value.trim();
+  const val = k => (document.getElementById('pf_' + k)?.value || '').trim();
+  const patternVal = val('pattern');
+  if (!patternVal) { showToast('请先填写要隐藏的敏感词或识别格式', 'err'); return; }
   const levels = [1, 2, 3].filter(n => document.getElementById('pf_lv' + n)?.checked);
   if (!levels.length) { showToast('请至少勾选一个生效保密等级', 'err'); return; }
   const r = patternsCfg.rules[patternEditIndex];
-  r.id = val('id'); r.label = val('label'); r.kind = val('kind') || 'regex';
-  r.pattern = val('pattern'); r.prefix = val('prefix');
+  r.id = val('id') || ('rule_' + Date.now());
+  r.label = val('label') || (val('kind') === 'literal' ? patternVal : '自定义规则');
+  r.kind = val('kind') || 'literal';
+  r.pattern = patternVal;
+  r.prefix = val('prefix') || '字段_';
   r.levels = levels;
   r.priority = parseInt(val('priority'), 10) || 100;
   const cg = val('capture_group');
   r.capture_group = cg === '' ? null : parseInt(cg, 10);
-  r.validators = val('validators').split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  const validators = [];
+  if (document.getElementById('pf_val_cn_id')?.checked) validators.push('cn_id');
+  if (document.getElementById('pf_val_luhn')?.checked) validators.push('luhn');
+  if (document.getElementById('pf_val_digits')?.checked) validators.push('digits');
+  r.validators = validators;
   r.context_words = val('context_words').split(/[,，]/).map(s => s.trim()).filter(Boolean);
   r.action = {
     type: val('action_type') || 'code',
     reversible: val('reversible').toLowerCase() === 'true',
     keep_head: parseInt(val('keep_head'), 10) || 0,
     keep_tail: parseInt(val('keep_tail'), 10) || 0,
-    mask_char: val('mask_char'),
+    mask_char: val('mask_char') || '*',
     replacement: val('replacement'),
   };
-  closePatternModal();
+  patternEditIsNew = false;
+  document.getElementById('patternModal').classList.remove('show');
+  patternEditIndex = -1;
   renderPatternTable();
   syncBuiltinsFromPatterns();
 }
@@ -2835,8 +3797,8 @@ async function savePatterns() {
   if (res && res.ok) {
     patternsPath = res.path || path;
     document.getElementById('patternsPath').value = patternsPath;
-    document.getElementById('patternsHint').textContent = '已保存配置：' + patternsPath;
-    showToast('高级规则配置已保存', 'ok');
+    document.getElementById('patternsHint').textContent = '本机已保存的自定义规则（' + patternsPath + '）';
+    showToast('设置已保存', 'ok');
   } else {
     showToast('保存失败: ' + ((res && res.error) || '未知错误'), 'err');
   }
@@ -2856,7 +3818,7 @@ async function choosePatterns() {
   renderPatternsForm();
   renderPatternTable();
   syncBuiltinsFromPatterns();
-  showToast('已导入高级规则配置', 'ok');
+  showToast('已导入识别规则配置', 'ok');
 }
 
 async function runSandbox() {
