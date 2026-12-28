@@ -1,9 +1,18 @@
-name: 构建发布 Rust+Tauri（Windows & macOS）
+name: 构建发布 Rust+Tauri（Windows & macOS 独立发布）
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      platform:
+        description: '构建平台（主用 Windows，可单独补发某一端）'
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - windows
+          - macos
 
 permissions:
   contents: write
@@ -13,20 +22,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: windows
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-          - os: macos-15
-            platform: macos
-            target: universal-apple-darwin
-            bundles: app,dmg
-    runs-on: ${{ matrix.os }}
+  build-windows:
+    name: 构建 Windows
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - name: 检出代码
@@ -36,7 +35,6 @@ jobs:
           fetch-tags: true
 
       - name: Windows 启用长路径
-        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           git config --system core.longpaths true
@@ -45,7 +43,7 @@ jobs:
       - name: 安装 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+          targets: x86_64-pc-windows-msvc
 
       - name: Rust 缓存
         uses: swatinem/rust-cache@v2
@@ -59,41 +57,43 @@ jobs:
       - name: 安装 Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: 构建 Tauri 安装包与更新包
+      - name: 构建 Windows 安装包与更新包
         working-directory: tauri-app
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+            cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis
           else
-            cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} \
+            cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis \
               --config '{"bundle":{"createUpdaterArtifacts":false}}'
           fi
 
-      - name: 上传 Tauri 打包产物
+      - name: 上传 Windows 打包产物
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
-          name: tauri-bundle-${{ matrix.platform }}
-          path: tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/
+          name: tauri-bundle-windows
+          path: tauri-app/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/
           if-no-files-found: error
 
-      - name: 上传安装包（非 Tag 构建预览）
+      - name: 上传 Windows 安装包（非 Tag 预览）
         if: "!startsWith(github.ref, 'refs/tags/v')"
         uses: actions/upload-artifact@v4
         with:
-          name: MyDataMaskingTool-${{ matrix.platform }}-installer
-          path: |
-            tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
-            tauri-app/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          name: MyDataMaskingTool-windows-installer
+          path: tauri-app/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
-  release:
-    needs: build
+  publish-windows:
+    name: 发布 Windows（不等待 macOS）
+    needs: build-windows
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -102,7 +102,6 @@ jobs:
           fetch-tags: true
 
       - name: 生成更新说明
-        id: notes
         shell: bash
         run: |
           CURRENT_TAG="${GITHUB_REF_NAME}"
@@ -126,28 +125,164 @@ jobs:
           fi
           printf '%s\n' "${NOTES}" > release_notes.txt
 
-      - name: 下载全部构建产物
+      - name: 下载 Windows 构建产物
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: tauri-bundle-windows
+          path: artifacts/tauri-bundle-windows
 
-      - name: 整理发布产物并生成 latest.json
+      - name: 下载已有 latest.json（如存在，用于增量合并）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${GITHUB_REF_NAME}" -p "latest.json" -O existing_latest.json 2>/dev/null || rm -f existing_latest.json
+
+      - name: 整理 Windows 产物并增量生成 latest.json
         shell: bash
         run: |
           mkdir -p release_assets
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           find artifacts/tauri-bundle-windows -type f \( -name '*-setup.exe' -o -name '*-setup.exe.sig' \) -exec cp {} release_assets/ \;
-          find artifacts/tauri-bundle-macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} release_assets/ \;
-          python3 scripts/gen_latest_json.py release_assets "${TAG}" "${VERSION}" release_notes.txt release_assets/latest.json
+          MERGE_ARGS=()
+          if [ -f existing_latest.json ]; then
+            MERGE_ARGS=(--merge-from existing_latest.json)
+          fi
+          python3 scripts/gen_latest_json.py "${MERGE_ARGS[@]}" release_assets "${TAG}" "${VERSION}" release_notes.txt release_assets/latest.json
           ls -lh release_assets/
 
-      - name: 清理同名旧 Release
+      - name: 增量发布 Windows 产物到 GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "MyDataMaskingTool ${{ github.ref_name }}"
+          body_path: release_notes.txt
+          files: release_assets/*
+          overwrite_files: true
+
+  build-macos:
+    name: 构建 macOS
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust 缓存
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-app/src-tauri
+
+      - name: 运行 Rust 单元测试
+        working-directory: tauri-app/src-tauri
+        run: cargo test --release -- --nocapture
+
+      - name: 安装 Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: 构建 macOS 安装包与更新包
+        working-directory: tauri-app
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            cargo tauri build --target universal-apple-darwin --bundles app,dmg
+          else
+            cargo tauri build --target universal-apple-darwin --bundles app,dmg \
+              --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+
+      - name: 上传 macOS 打包产物
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-bundle-macos
+          path: tauri-app/src-tauri/target/universal-apple-darwin/release/bundle/
+          if-no-files-found: error
+
+      - name: 上传 macOS 安装包（非 Tag 预览）
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyDataMaskingTool-macos-installer
+          path: tauri-app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  publish-macos:
+    name: 发布 macOS（增量合并至 Release）
+    needs: build-macos
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 生成更新说明
+        shell: bash
+        run: |
+          CURRENT_TAG="${GITHUB_REF_NAME}"
+          TAG_TYPE="$(git cat-file -t "refs/tags/${CURRENT_TAG}" 2>/dev/null || true)"
+          TAG_MSG=""
+          if [ "${TAG_TYPE}" = "tag" ]; then
+            TAG_MSG="$(git tag -l --format='%(contents)' "${CURRENT_TAG}" | sed '/^[[:space:]]*$/d' || true)"
+          fi
+          if [ -n "${TAG_MSG}" ]; then
+            NOTES="${TAG_MSG}"
+          else
+            PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -n 1 || true)"
+            if [ -n "${PREV_TAG}" ]; then
+              NOTES="$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' | grep -v '^- chore(release):' || true)"
+            else
+              NOTES="$(git log -n 10 --no-merges --pretty=format:'- %s' || true)"
+            fi
+          fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="- 常规维护与稳定性优化"
+          fi
+          printf '%s\n' "${NOTES}" > release_notes.txt
+
+      - name: 下载 macOS 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: tauri-bundle-macos
+          path: artifacts/tauri-bundle-macos
+
+      - name: 下载已有 latest.json（如存在，用于增量合并）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete "${GITHUB_REF_NAME}" --yes 2>/dev/null || true
+        run: |
+          gh release download "${GITHUB_REF_NAME}" -p "latest.json" -O existing_latest.json 2>/dev/null || rm -f existing_latest.json
 
-      - name: 发布到 GitHub Releases
+      - name: 整理 macOS 产物并增量生成 latest.json
+        shell: bash
+        run: |
+          mkdir -p release_assets
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          find artifacts/tauri-bundle-macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} release_assets/ \;
+          MERGE_ARGS=()
+          if [ -f existing_latest.json ]; then
+            MERGE_ARGS=(--merge-from existing_latest.json)
+          fi
+          python3 scripts/gen_latest_json.py "${MERGE_ARGS[@]}" release_assets "${TAG}" "${VERSION}" release_notes.txt release_assets/latest.json
+          ls -lh release_assets/
+
+      - name: 增量发布 macOS 产物到 GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           name: "MyDataMaskingTool ${{ github.ref_name }}"
