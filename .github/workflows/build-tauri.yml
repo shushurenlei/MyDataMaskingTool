@@ -22,11 +22,12 @@ jobs:
             platform: windows
             target: x86_64-pc-windows-msvc
             bundles: nsis
-          - os: macos-latest
+          - os: macos-15
             platform: macos
             target: universal-apple-darwin
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
