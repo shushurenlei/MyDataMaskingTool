@@ -144,6 +144,37 @@ fn save_last_patterns_path(path: &str) {
     save_last_field("patterns_path", path);
 }
 
+fn dir_of_path(p: &str) -> Option<String> {
+    let path = Path::new(p);
+    if path.is_dir() {
+        Some(p.to_string())
+    } else {
+        path.parent()
+            .filter(|par| !par.as_os_str().is_empty())
+            .map(|par| par.to_string_lossy().into_owned())
+    }
+}
+
+fn apply_last_dir<R: tauri::Runtime>(
+    builder: tauri_plugin_dialog::FileDialogBuilder<R>,
+    key: &str,
+) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    if let Some(d) = load_last_field(key) {
+        if Path::new(&d).is_dir() {
+            return builder.set_directory(d);
+        }
+    }
+    builder
+}
+
+fn remember_dir_for_path(key: &str, picked: &str) {
+    if !picked.is_empty() {
+        if let Some(dir) = dir_of_path(picked) {
+            save_last_field(key, &dir);
+        }
+    }
+}
+
 fn save_log_csv(logger: &Logger, stamp: &str) -> String {
     if logger.records.is_empty() {
         return String::new();
@@ -332,15 +363,20 @@ fn save_config(path: String, tables_json: String, state: State<'_, AppState>) ->
 }
 
 #[tauri::command]
-async fn pick_open_json(app: AppHandle) -> String {
+async fn pick_open_json(app: AppHandle, purpose: Option<String>) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .add_filter("JSON", &["json"])
+        let key = match purpose.as_deref() {
+            Some("restore_key") => "last_key_dir",
+            Some("patterns") => "last_patterns_dir",
+            _ => "last_mapping_dir",
+        };
+        let picked = apply_last_dir(app.dialog().file().add_filter("JSON", &["json"]), key)
             .blocking_pick_file()
             .and_then(|fp| fp.into_path().ok())
             .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        remember_dir_for_path(key, &picked);
+        picked
     })
     .await
     .unwrap_or_default()
@@ -349,13 +385,19 @@ async fn pick_open_json(app: AppHandle) -> String {
 #[tauri::command]
 async fn pick_open_mapping(app: AppHandle) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .add_filter("映射文件 (xlsx/csv/json)", &["xlsx", "csv", "json"])
-            .blocking_pick_file()
-            .and_then(|fp| fp.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        let key = "last_mapping_dir";
+        let picked = apply_last_dir(
+            app.dialog()
+                .file()
+                .add_filter("映射文件 (xlsx/csv/json)", &["xlsx", "csv", "json"]),
+            key,
+        )
+        .blocking_pick_file()
+        .and_then(|fp| fp.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+        remember_dir_for_path(key, &picked);
+        picked
     })
     .await
     .unwrap_or_default()
@@ -364,18 +406,22 @@ async fn pick_open_mapping(app: AppHandle) -> String {
 #[tauri::command]
 async fn pick_save_xlsx(app: AppHandle, default_name: String) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut path = app
-            .dialog()
-            .file()
-            .add_filter("Excel 工作簿", &["xlsx"])
-            .set_file_name(&default_name)
-            .blocking_save_file()
-            .and_then(|fp| fp.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let key = "last_mapping_dir";
+        let mut path = apply_last_dir(
+            app.dialog()
+                .file()
+                .add_filter("Excel 工作簿", &["xlsx"])
+                .set_file_name(&default_name),
+            key,
+        )
+        .blocking_save_file()
+        .and_then(|fp| fp.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
         if !path.is_empty() && !path.to_lowercase().ends_with(".xlsx") {
             path.push_str(".xlsx");
         }
+        remember_dir_for_path(key, &path);
         path
     })
     .await
@@ -385,18 +431,22 @@ async fn pick_save_xlsx(app: AppHandle, default_name: String) -> String {
 #[tauri::command]
 async fn pick_save_json(app: AppHandle, default_name: String) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut path = app
-            .dialog()
-            .file()
-            .add_filter("JSON", &["json"])
-            .set_file_name(&default_name)
-            .blocking_save_file()
-            .and_then(|fp| fp.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let key = "last_mapping_dir";
+        let mut path = apply_last_dir(
+            app.dialog()
+                .file()
+                .add_filter("JSON", &["json"])
+                .set_file_name(&default_name),
+            key,
+        )
+        .blocking_save_file()
+        .and_then(|fp| fp.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
         if !path.is_empty() && !path.to_lowercase().ends_with(".json") {
             path.push_str(".json");
         }
+        remember_dir_for_path(key, &path);
         path
     })
     .await
@@ -440,18 +490,80 @@ fn export_mapping_file(
 }
 
 #[tauri::command]
+fn preview_mapping_import(
+    path: String,
+    mode: String,
+    auto_gen_code: Option<bool>,
+    prefixes: Option<HashMap<String, String>>,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    let current = state.tables.lock().unwrap().clone();
+    let opts = mapping_io::ImportOptions {
+        auto_gen_code: auto_gen_code.unwrap_or(false),
+        prefixes: prefixes.unwrap_or_default(),
+    };
+    let existing_ref = if mode == "append" {
+        Some(&current)
+    } else {
+        None
+    };
+    let outcome = match mapping_io::import_mapping_file_with_options(
+        Path::new(&path),
+        &opts,
+        existing_ref,
+    ) {
+        Ok(o) => o,
+        Err(e) => return serde_json::json!({ "error": e }),
+    };
+    let conflicts = mapping_io::detect_conflicts(&current, &outcome.tables, &mode);
+    let existing_total = current.rows.len() + current.banks.len() + current.others.len();
+    serde_json::json!({
+        "source_kind": outcome.source_kind,
+        "counts": {
+            "rows": outcome.tables.rows.len(),
+            "banks": outcome.tables.banks.len(),
+            "others": outcome.tables.others.len(),
+        },
+        "existing_total": existing_total,
+        "missing_code_count": outcome.missing_code_count,
+        "generated_count": outcome.generated_count,
+        "generated_samples": outcome.generated_samples,
+        "conflicts": conflicts,
+        "warnings": outcome.warnings,
+    })
+}
+
+#[tauri::command]
 fn import_mapping_file(
     path: String,
     mode: String,
     save_path: String,
+    auto_gen_code: Option<bool>,
+    conflict_policy: Option<String>,
+    prefixes: Option<HashMap<String, String>>,
     state: State<'_, AppState>,
 ) -> serde_json::Value {
-    let outcome = match mapping_io::import_mapping_file(Path::new(&path)) {
+    let current = state.tables.lock().unwrap().clone();
+    let opts = mapping_io::ImportOptions {
+        auto_gen_code: auto_gen_code.unwrap_or(false),
+        prefixes: prefixes.unwrap_or_default(),
+    };
+    let existing_ref = if mode == "append" {
+        Some(&current)
+    } else {
+        None
+    };
+    let outcome = match mapping_io::import_mapping_file_with_options(
+        Path::new(&path),
+        &opts,
+        existing_ref,
+    ) {
         Ok(o) => o,
         Err(e) => return serde_json::json!({ "error": e }),
     };
-    let current = state.tables.lock().unwrap().clone();
-    let (merged, stats) = mapping_io::merge_tables(&current, outcome.tables, &mode);
+    let policy = conflict_policy.as_deref().unwrap_or("keep_existing");
+    let (merged, stats) =
+        mapping_io::merge_tables_with_policy(&current, outcome.tables, &mode, policy);
 
     let pan = {
         let mut guard = state.pan_alias_code.lock().unwrap();
@@ -490,7 +602,9 @@ fn import_mapping_file(
         "tables": tables_val,
         "counts": counts,
         "added": stats.added,
+        "updated": stats.updated,
         "skipped_dups": stats.skipped_dups,
+        "generated_count": outcome.generated_count,
         "warnings": outcome.warnings,
         "source_kind": outcome.source_kind,
         "saved_path": target_save_str,
@@ -500,27 +614,40 @@ fn import_mapping_file(
 #[tauri::command]
 async fn pick_open_doc(app: AppHandle) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .add_filter("Documents", &["docx", "xlsx", "pptx", "pdf", "txt", "csv", "md"])
-            .blocking_pick_file()
-            .and_then(|fp| fp.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        let key = "last_input_dir";
+        let picked = apply_last_dir(
+            app.dialog()
+                .file()
+                .add_filter("Documents", &["docx", "xlsx", "pptx", "pdf", "txt", "csv", "md"]),
+            key,
+        )
+        .blocking_pick_file()
+        .and_then(|fp| fp.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+        remember_dir_for_path(key, &picked);
+        picked
     })
     .await
     .unwrap_or_default()
 }
 
 #[tauri::command]
-async fn pick_dir(app: AppHandle) -> String {
+async fn pick_dir(app: AppHandle, purpose: Option<String>) -> String {
     tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
+        let key = match purpose.as_deref() {
+            Some("output") => "last_output_dir",
+            Some("restore_input") => "last_restore_input_dir",
+            Some("restore_output") => "last_restore_output_dir",
+            _ => "last_input_dir",
+        };
+        let picked = apply_last_dir(app.dialog().file(), key)
             .blocking_pick_folder()
             .and_then(|fp| fp.into_path().ok())
             .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        remember_dir_for_path(key, &picked);
+        picked
     })
     .await
     .unwrap_or_default()
@@ -1179,6 +1306,7 @@ pub fn run() {
             pick_save_json,
             export_mapping_template,
             export_mapping_file,
+            preview_mapping_import,
             import_mapping_file,
             pick_open_doc,
             pick_dir,

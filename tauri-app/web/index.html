@@ -1186,18 +1186,163 @@
     width: 660px;
   }
 
+  .modal-xl {
+    width: 720px;
+  }
+
   .modal-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 15px 20px;
     border-bottom: 1px solid var(--border-subtle);
+    cursor: move;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .modal-head button,
+  .modal-head input,
+  .modal-head select {
+    cursor: pointer;
   }
 
   .modal-head h3 {
     font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .preset-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .preset-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-input);
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+
+  .preset-pill:hover {
+    background: var(--bg-elevated);
+    border-color: var(--border-elevated);
+    color: var(--text-primary);
+  }
+
+  .preset-pill.active {
+    background: var(--accent-soft-bg);
+    border-color: var(--accent-soft-border);
+    color: var(--accent-soft-text);
+    font-weight: 500;
+  }
+
+  .imp-section {
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--bg-card-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .imp-section-accent {
+    border-color: var(--accent-soft-border);
+    background: var(--accent-soft-bg);
+  }
+
+  .imp-section-warn {
+    border-color: var(--warn-border);
+    background: var(--warn-bg);
+  }
+
+  .imp-radio-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .imp-radio-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .imp-radio-opt input[type="radio"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .imp-details {
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: var(--bg-input);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .imp-details summary {
+    cursor: pointer;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .imp-details ul {
+    margin: 8px 0 0 18px;
+    max-height: 110px;
+    overflow: auto;
+  }
+
+  .imp-details li {
+    margin-top: 3px;
+  }
+
+  .paste-opts-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .paste-prefix-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .paste-prefix-wrap input[type="text"] {
+    height: 28px;
+    width: 96px;
+    min-width: 72px;
+    flex: none;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  tr.row-conflict td {
+    background: var(--warn-bg);
   }
 
   .modal-body {
@@ -1743,9 +1888,9 @@
           <div class="card-block">
             <div class="row" style="gap:8px">
               <button class="btn btn-primary btn-sm" onclick="downloadMappingTemplate()">下载 Excel 模板</button>
-              <select id="importMode" class="select-sm" title="选择导入方式">
+              <select id="importMode" class="select-sm" title="默认导入方式（导入弹窗内仍可切换）">
+                <option value="append" selected>追加合并（自动去重）</option>
                 <option value="replace">覆盖现有数据</option>
-                <option value="append">追加合并（自动去重）</option>
               </select>
               <button class="btn btn-sm" onclick="importMappingInteractive('subtab')">导入 Excel / CSV / JSON</button>
               <button class="btn btn-sm" onclick="openPasteModal()">批量粘贴</button>
@@ -2323,14 +2468,25 @@
     </div>
     <div class="modal-body">
       <div class="muted" id="pasteFormatHint" style="line-height:1.6"></div>
-      <textarea id="pasteTextarea" class="mono" rows="7" placeholder="直接从 Excel / WPS 复制多行后粘贴到这里…" oninput="updatePastePreview()"></textarea>
+      <div class="paste-opts-bar">
+        <label class="row" style="gap:7px;cursor:pointer;font-size:12.5px;color:var(--text-primary)">
+          <input type="checkbox" class="chk" id="pasteAutoGenChk" checked onchange="onPasteAutoGenToggle()">
+          <span>缺少代号时自动生成</span>
+        </label>
+        <div class="paste-prefix-wrap" id="pastePrefixWrap">
+          <label for="pasteCodePrefix">代号前缀</label>
+          <input type="text" id="pasteCodePrefix" value="公司_" placeholder="公司_" oninput="updatePastePreview()">
+        </div>
+      </div>
+      <textarea id="pasteTextarea" class="mono" rows="7" placeholder="直接粘贴 1 列原始名称（自动生成代号），或从 Excel / WPS 复制多行粘贴到这里…" oninput="updatePastePreview()"></textarea>
       <div class="row-between">
         <span class="muted" id="pastePreviewInfo">请粘贴数据行，系统会自动识别列结构并跳过表头。</span>
         <label class="row" style="gap:6px;cursor:pointer;font-size:12px;color:var(--text-secondary)">
           <input type="checkbox" class="chk" id="pasteAutoSave" checked>追加后自动保存到本机
         </label>
       </div>
-      <div id="pastePreviewWrap" class="scroll" style="display:none;max-height:150px">
+      <div id="pasteConflictAlert" class="callout-warn" style="display:none;margin-top:0"></div>
+      <div id="pastePreviewWrap" class="scroll" style="display:none;max-height:175px">
         <table>
           <thead><tr id="pastePreviewHead"></tr></thead>
           <tbody id="pastePreviewBody"></tbody>
@@ -2344,20 +2500,111 @@
   </div>
 </div>
 
-<!-- 导入方式选择弹窗（在批量脱敏页且已有数据时使用） -->
-<div class="modal-overlay" id="importModeModal" onclick="if(event.target===this) closeImportModeModal()">
-  <div class="modal">
+<!-- 统一导入预览与确认弹窗 -->
+<div class="modal-overlay" id="importConfirmModal" onclick="if(event.target===this) closeImportConfirmModal()">
+  <div class="modal modal-xl">
     <div class="modal-head">
-      <h3>选择导入方式</h3>
-      <button class="btn btn-sm btn-ghost" onclick="closeImportModeModal()">关闭</button>
+      <h3>导入映射表预览与确认</h3>
+      <button class="btn btn-sm btn-ghost" onclick="closeImportConfirmModal()">关闭</button>
     </div>
     <div class="modal-body">
-      <div id="importModeDesc" style="font-size:13px;line-height:1.6;color:var(--text-secondary)"></div>
+      <!-- 文件与读取摘要 -->
+      <div class="imp-section">
+        <div class="row-between">
+          <div class="row" style="gap:8px;min-width:0">
+            <span class="mono" id="impFileName" style="font-weight:600;color:var(--text-primary);word-break:break-all"></span>
+            <span class="badge accent" id="impFormatBadge" style="display:none"></span>
+          </div>
+          <span class="badge" id="impFirstBadge" style="display:none">首次导入</span>
+        </div>
+        <div class="muted" id="impCountsSummary" style="font-size:12.5px;color:var(--text-secondary)">正在解析文件…</div>
+        <div id="impErrorBox" style="display:none;color:var(--err-text);font-size:12.5px"></div>
+      </div>
+
+      <!-- 导入方式（已有数据时显示） -->
+      <div class="imp-section" id="impModeSection" style="display:none">
+        <div style="font-size:12.5px;font-weight:600;color:var(--text-primary)" id="impModeTitle">导入方式</div>
+        <div class="imp-radio-row">
+          <label class="imp-radio-opt">
+            <input type="radio" name="impMode" value="append" checked onchange="onImportModeRadioChange()">
+            <span>追加合并（保留现有数据，自动去重）</span>
+          </label>
+          <label class="imp-radio-opt">
+            <input type="radio" name="impMode" value="replace" onchange="onImportModeRadioChange()">
+            <span>覆盖现有数据（替换整张表）</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 一键智能生成代号区块 -->
+      <div class="imp-section imp-section-accent" id="impAutoGenSection" style="display:none">
+        <div style="font-size:13px;font-weight:600;color:var(--accent-soft-text)" id="impAutoGenTitle"></div>
+        <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px;color:var(--text-primary)">
+          <input type="checkbox" class="chk" id="impAutoGenChk" checked onchange="onImportAutoGenChange()">
+          <span>自动为缺少代号的记录生成编号（确认后生效）</span>
+        </label>
+        <div class="form-grid-3" id="impPrefixRow">
+          <div class="field-group">
+            <label>公司前缀</label>
+            <input type="text" id="impPrefixRows" value="公司_" placeholder="公司_" oninput="scheduleImportPreviewRefresh()" onchange="refreshImportPreview()">
+          </div>
+          <div class="field-group">
+            <label>银行前缀</label>
+            <input type="text" id="impPrefixBanks" value="银行_" placeholder="银行_" oninput="scheduleImportPreviewRefresh()" onchange="refreshImportPreview()">
+          </div>
+          <div class="field-group">
+            <label>其他前缀</label>
+            <input type="text" id="impPrefixOthers" value="其他_" placeholder="其他_" oninput="scheduleImportPreviewRefresh()" onchange="refreshImportPreview()">
+          </div>
+        </div>
+        <div id="impGenSamplesWrap" class="scroll" style="display:none;max-height:150px">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:92px">分类</th>
+                <th>原始名称</th>
+                <th style="width:150px">自动生成代号</th>
+              </tr>
+            </thead>
+            <tbody id="impGenSamplesBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 重复/冲突项示警区块 -->
+      <div class="imp-section imp-section-warn" id="impConflictSection" style="display:none">
+        <div style="font-size:13px;font-weight:600;color:var(--warn-text)" id="impConflictTitle"></div>
+        <div class="scroll" style="max-height:155px">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:88px">分类</th>
+                <th>冲突名称</th>
+                <th style="width:165px">现有代号</th>
+                <th style="width:130px">导入代号</th>
+              </tr>
+            </thead>
+            <tbody id="impConflictBody"></tbody>
+          </table>
+        </div>
+        <div class="field-group">
+          <label style="color:var(--warn-text)">冲突处理方式</label>
+          <select id="impConflictPolicy">
+            <option value="keep_existing">保留现有代号（跳过冲突项，安全推荐）</option>
+            <option value="overwrite">用新导入的代号覆盖现有项</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 其他提示 -->
+      <details class="imp-details" id="impWarningsSection" style="display:none">
+        <summary id="impWarningsSummary">其他提示</summary>
+        <ul id="impWarningsList"></ul>
+      </details>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeImportModeModal()">取消</button>
-      <button class="btn" onclick="confirmImportMode('replace')">覆盖现有数据</button>
-      <button class="btn btn-primary" onclick="confirmImportMode('append')">追加合并（自动去重）</button>
+      <button class="btn btn-ghost" onclick="closeImportConfirmModal()">取消</button>
+      <button class="btn btn-primary" id="impConfirmBtn" onclick="confirmImportExecute()" disabled>确认导入并生效</button>
     </div>
   </div>
 </div>
@@ -2422,9 +2669,71 @@ document.addEventListener('keydown', (e) => {
     closePatternModal();
     closeUpdateModal();
     closePasteModal();
-    closeImportModeModal();
+    closeImportConfirmModal();
   }
 });
+
+// 弹窗拖动与居中复位
+function resetModalPosition(overlayId) {
+  const overlay = document.getElementById(overlayId);
+  const modal = overlay && overlay.querySelector('.modal');
+  if (!modal) return;
+  modal.dataset.dx = '0';
+  modal.dataset.dy = '0';
+  modal.style.transform = '';
+}
+
+function initDraggableModals() {
+  document.querySelectorAll('.modal-overlay .modal-head').forEach(head => {
+    if (head.dataset.dragInit) return;
+    head.dataset.dragInit = '1';
+    head.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest('button, input, select, textarea, a')) return;
+      const modal = head.closest('.modal');
+      if (!modal) return;
+      e.preventDefault();
+      const startDx = parseFloat(modal.dataset.dx || '0') || 0;
+      const startDy = parseFloat(modal.dataset.dy || '0') || 0;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = modal.getBoundingClientRect();
+      const headRect = head.getBoundingClientRect();
+      const baseLeft = rect.left - startDx;
+      const baseTop = rect.top - startDy;
+      const width = rect.width;
+      const headHeight = Math.max(36, headRect.height || 48);
+      const minVisibleX = Math.min(120, Math.max(60, width * 0.25));
+
+      const onMove = (ev) => {
+        let nx = startDx + (ev.clientX - startX);
+        let ny = startDy + (ev.clientY - startY);
+        const minNx = -baseLeft - width + minVisibleX;
+        const maxNx = window.innerWidth - baseLeft - minVisibleX;
+        const minNy = -baseTop;
+        const maxNy = window.innerHeight - headHeight - baseTop;
+        nx = minNx <= maxNx ? Math.max(minNx, Math.min(maxNx, nx)) : minNx;
+        ny = minNy <= maxNy ? Math.max(minNy, Math.min(maxNy, ny)) : minNy;
+        const rx = Math.round(nx);
+        const ry = Math.round(ny);
+        modal.dataset.dx = String(rx);
+        modal.dataset.dy = String(ry);
+        modal.style.transform = `translate(${rx}px, ${ry}px)`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('blur', onUp);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('blur', onUp);
+    });
+  });
+}
+initDraggableModals();
 
 // Tauri v2 桥接层：把前端调用透明映射到 Rust Tauri 命令与事件
 if (window.__TAURI__ && !window.pywebview) {
@@ -2437,15 +2746,18 @@ if (window.__TAURI__ && !window.pywebview) {
       report_ready: (detail) => invoke('report_ready', { detail: String(detail || '') }),
       load_rules: (path) => invoke('load_rules', { path }),
       save_config: (path, tablesJson) => invoke('save_config', { path, tablesJson }),
-      pick_open_json: () => invoke('pick_open_json'),
+      pick_open_json: (purpose) => invoke('pick_open_json', { purpose: purpose || null }),
       pick_open_doc: () => invoke('pick_open_doc'),
-      pick_dir: () => invoke('pick_dir'),
+      pick_dir: (purpose) => invoke('pick_dir', { purpose: purpose || null }),
       pick_open_mapping: () => invoke('pick_open_mapping'),
       pick_save_xlsx: (defaultName) => invoke('pick_save_xlsx', { defaultName }),
       pick_save_json: (defaultName) => invoke('pick_save_json', { defaultName }),
       export_mapping_template: (path) => invoke('export_mapping_template', { path }),
       export_mapping_file: (path, tablesJson) => invoke('export_mapping_file', { path, tablesJson }),
-      import_mapping_file: (path, mode, savePath) => invoke('import_mapping_file', { path, mode, savePath }),
+      preview_mapping_import: (path, mode, autoGenCode, prefixes) =>
+        invoke('preview_mapping_import', { path, mode, autoGenCode, prefixes }),
+      import_mapping_file: (path, mode, savePath, autoGenCode, conflictPolicy, prefixes) =>
+        invoke('import_mapping_file', { path, mode, savePath, autoGenCode, conflictPolicy, prefixes }),
       inspect_xlsx_columns: (path) => invoke('inspect_xlsx_columns', { path }),
       start_desensitize: (inputPath, outputDir, options) =>
         invoke('start_desensitize', { inputPath, outputDir, options }),
@@ -2504,6 +2816,9 @@ const VIEW_META = {
   },
 };
 
+const DEFAULT_CODE_PREFIXES = { rows: '公司_', banks: '银行_', others: '其他_' };
+const OTHER_KIND_PRESETS = ['地址', '电话', '邮箱', '税号', '产品/业务简称', '项目代号', '客户编码', '其他'];
+
 let tables = { rows: [], banks: [], others: [] };
 let currentTab = 'rows';
 let currentRuleSubTab = 'mapping';
@@ -2514,7 +2829,13 @@ let outputEditedManually = false;
 let restoreOutputEditedManually = false;
 let lastGeneratedKeyPath = '';
 let pendingImportPath = '';
-let lastParsedPaste = { rows: [], skippedEmpty: 0, skippedHeader: 0, skippedInvalid: 0, skippedDup: 0 };
+let importPreviewSeq = 0;
+let importPreviewTimer = null;
+let lastImportPreview = null;
+let lastParsedPaste = {
+  rows: [], conflicts: [], conflictCount: 0, generatedCount: 0,
+  skippedEmpty: 0, skippedHeader: 0, skippedInvalid: 0, skippedDup: 0,
+};
 
 const STATUS_LABEL = { ok: '成功', skipped: '跳过', failed: '失败' };
 function spec() { return TABLE_SPECS[currentTab]; }
@@ -2812,45 +3133,273 @@ async function exportMappingAs(kind) {
   }
 }
 
+function getImportPrefixes() {
+  return {
+    rows: (document.getElementById('impPrefixRows')?.value || '').trim() || DEFAULT_CODE_PREFIXES.rows,
+    banks: (document.getElementById('impPrefixBanks')?.value || '').trim() || DEFAULT_CODE_PREFIXES.banks,
+    others: (document.getElementById('impPrefixOthers')?.value || '').trim() || DEFAULT_CODE_PREFIXES.others,
+  };
+}
+
+function getSelectedImportMode() {
+  const checked = document.querySelector('input[name="impMode"]:checked');
+  return checked ? checked.value : 'replace';
+}
+
+function formatImportSourceKind(kind) {
+  const map = { xlsx: 'Excel', xls: 'Excel', excel: 'Excel', csv: 'CSV', json: 'JSON' };
+  const k = String(kind || '').toLowerCase();
+  return map[k] || (kind ? String(kind).toUpperCase() : '');
+}
+
+function categoryLabel(cat) {
+  return (TABLE_SPECS[cat] && TABLE_SPECS[cat].name) || cat || '';
+}
+
 async function importMappingInteractive(source) {
   try {
     const filePath = await pywebview.api.pick_open_mapping();
     if (!filePath) return;
-    const total = tables.rows.length + tables.banks.length + tables.others.length;
-    if (source === 'mask' && total > 0) {
-      pendingImportPath = filePath;
-      const name = filePath.split(/[\\/]/).pop() || filePath;
-      document.getElementById('importModeDesc').innerHTML =
-        `即将导入 <span class="mono">${escapeHtml(name)}</span>。<br>当前本机已有 <b>${total}</b> 条映射记录，请选择导入方式：`;
-      document.getElementById('importModeModal').classList.add('show');
-      return;
-    }
-    const mode = total === 0 ? 'replace' : (document.getElementById('importMode')?.value || 'replace');
-    await executeImportMapping(filePath, mode);
+    openImportConfirmModal(filePath, source);
   } catch (e) {
     showToast('导入失败: ' + e, 'err');
   }
 }
 
-function closeImportModeModal() {
-  const m = document.getElementById('importModeModal');
+function openImportConfirmModal(filePath, source) {
+  pendingImportPath = filePath;
+  lastImportPreview = null;
+  clearTimeout(importPreviewTimer);
+
+  const existingTotal = tables.rows.length + tables.banks.length + tables.others.length;
+  const initMode = existingTotal === 0
+    ? 'replace'
+    : (source === 'subtab' ? (document.getElementById('importMode')?.value || 'append') : 'append');
+
+  document.querySelectorAll('input[name="impMode"]').forEach(el => {
+    el.checked = el.value === initMode;
+  });
+
+  const fileName = filePath.split(/[\\/]/).pop() || filePath;
+  document.getElementById('impFileName').textContent = fileName;
+  document.getElementById('impFileName').title = filePath;
+  document.getElementById('impFormatBadge').style.display = 'none';
+  document.getElementById('impFirstBadge').style.display = existingTotal === 0 ? '' : 'none';
+  document.getElementById('impModeSection').style.display = existingTotal > 0 ? '' : 'none';
+  document.getElementById('impModeTitle').textContent = `导入方式（当前本机已有 ${existingTotal} 条映射）`;
+  document.getElementById('impCountsSummary').textContent = '正在解析文件并检测冲突…';
+  document.getElementById('impErrorBox').style.display = 'none';
+  document.getElementById('impErrorBox').textContent = '';
+
+  const autoChk = document.getElementById('impAutoGenChk');
+  if (autoChk) autoChk.checked = true;
+  document.getElementById('impPrefixRows').value = DEFAULT_CODE_PREFIXES.rows;
+  document.getElementById('impPrefixBanks').value = DEFAULT_CODE_PREFIXES.banks;
+  document.getElementById('impPrefixOthers').value = DEFAULT_CODE_PREFIXES.others;
+  document.getElementById('impAutoGenSection').style.display = 'none';
+  document.getElementById('impGenSamplesWrap').style.display = 'none';
+  document.getElementById('impConflictSection').style.display = 'none';
+  document.getElementById('impConflictPolicy').value = 'keep_existing';
+  document.getElementById('impWarningsSection').style.display = 'none';
+
+  const btn = document.getElementById('impConfirmBtn');
+  btn.disabled = true;
+  btn.textContent = '确认导入并生效';
+
+  resetModalPosition('importConfirmModal');
+  document.getElementById('importConfirmModal').classList.add('show');
+  refreshImportPreview();
+}
+
+function closeImportConfirmModal() {
+  const m = document.getElementById('importConfirmModal');
   if (m) m.classList.remove('show');
+  clearTimeout(importPreviewTimer);
   pendingImportPath = '';
+  lastImportPreview = null;
+  importPreviewSeq++;
 }
 
-async function confirmImportMode(mode) {
-  const filePath = pendingImportPath;
-  closeImportModeModal();
-  if (!filePath) return;
-  await executeImportMapping(filePath, mode);
+function onImportModeRadioChange() {
+  refreshImportPreview();
 }
 
-async function executeImportMapping(filePath, mode) {
+function onImportAutoGenChange() {
+  const checked = !!document.getElementById('impAutoGenChk')?.checked;
+  const row = document.getElementById('impPrefixRow');
+  if (row) row.style.opacity = checked ? '1' : '0.55';
+  refreshImportPreview();
+}
+
+function scheduleImportPreviewRefresh() {
+  clearTimeout(importPreviewTimer);
+  importPreviewTimer = setTimeout(() => { refreshImportPreview(); }, 220);
+}
+
+async function refreshImportPreview() {
+  if (!pendingImportPath) return;
+  const seq = ++importPreviewSeq;
+  const existingTotalLocal = tables.rows.length + tables.banks.length + tables.others.length;
+  const mode = existingTotalLocal === 0 ? 'replace' : getSelectedImportMode();
+  const autoGen = !!document.getElementById('impAutoGenChk')?.checked;
+  const prefixes = getImportPrefixes();
+  const btn = document.getElementById('impConfirmBtn');
+  const errBox = document.getElementById('impErrorBox');
+  errBox.style.display = 'none';
+  errBox.textContent = '';
+  btn.disabled = true;
+
   try {
-    const savePath = (document.getElementById('rulesPath')?.value || '').trim();
-    const res = await pywebview.api.import_mapping_file(filePath, mode, savePath);
+    const res = await pywebview.api.preview_mapping_import(pendingImportPath, mode, autoGen, prefixes);
+    if (seq !== importPreviewSeq) return;
+    if (!res || res.error) {
+      lastImportPreview = null;
+      document.getElementById('impCountsSummary').textContent = '文件解析失败';
+      errBox.textContent = (res && res.error) || '未知错误';
+      errBox.style.display = '';
+      document.getElementById('impAutoGenSection').style.display = 'none';
+      document.getElementById('impConflictSection').style.display = 'none';
+      document.getElementById('impWarningsSection').style.display = 'none';
+      return;
+    }
+    lastImportPreview = res;
+    renderImportPreview(res);
+  } catch (e) {
+    if (seq !== importPreviewSeq) return;
+    lastImportPreview = null;
+    document.getElementById('impCountsSummary').textContent = '文件解析失败';
+    errBox.textContent = String(e);
+    errBox.style.display = '';
+  }
+}
+
+function renderImportPreview(res) {
+  const fmt = formatImportSourceKind(res.source_kind);
+  const fmtBadge = document.getElementById('impFormatBadge');
+  if (fmt) {
+    fmtBadge.textContent = fmt;
+    fmtBadge.style.display = '';
+  } else {
+    fmtBadge.style.display = 'none';
+  }
+
+  const existingTotal = typeof res.existing_total === 'number'
+    ? res.existing_total
+    : (tables.rows.length + tables.banks.length + tables.others.length);
+  document.getElementById('impFirstBadge').style.display = existingTotal === 0 ? '' : 'none';
+  document.getElementById('impModeSection').style.display = existingTotal > 0 ? '' : 'none';
+  if (existingTotal > 0) {
+    document.getElementById('impModeTitle').textContent = `导入方式（当前本机已有 ${existingTotal} 条映射）`;
+  }
+
+  const c = res.counts || {};
+  const rCnt = c.rows || 0;
+  const bCnt = c.banks || 0;
+  const oCnt = c.others || 0;
+  const usableTotal = rCnt + bCnt + oCnt;
+  document.getElementById('impCountsSummary').textContent =
+    `将读取：公司 ${rCnt} · 银行 ${bCnt} · 其他 ${oCnt}` + (usableTotal === 0 ? '（当前无有效可导入记录）' : `（共 ${usableTotal} 条）`);
+
+  // 一键智能生成代号区块
+  const missingCnt = res.missing_code_count || 0;
+  const genCnt = res.generated_count || 0;
+  const autoSec = document.getElementById('impAutoGenSection');
+  const autoChk = document.getElementById('impAutoGenChk');
+  const prefixRow = document.getElementById('impPrefixRow');
+  const samplesWrap = document.getElementById('impGenSamplesWrap');
+  const samplesBody = document.getElementById('impGenSamplesBody');
+
+  if (missingCnt > 0 || genCnt > 0) {
+    autoSec.style.display = '';
+    const displayMiss = missingCnt || genCnt;
+    document.getElementById('impAutoGenTitle').textContent =
+      `检测到 ${displayMiss} 条记录只有名称、没有填写代号`;
+    if (prefixRow) prefixRow.style.opacity = autoChk.checked ? '1' : '0.55';
+    const samples = Array.isArray(res.generated_samples) ? res.generated_samples.slice(0, 6) : [];
+    if (autoChk.checked && samples.length > 0) {
+      let html = samples.map(s => `
+        <tr>
+          <td><span class="badge">${escapeHtml(categoryLabel(s.category))}</span></td>
+          <td title="${escapeHtml(s.name || '')}">${escapeHtml(s.name || '')}</td>
+          <td class="mono"><span class="token-chip">${escapeHtml(s.code || '')}</span></td>
+        </tr>`).join('');
+      if (genCnt > samples.length) {
+        html += `<tr class="empty-row"><td colspan="3">…其余 ${genCnt - samples.length} 条将在确认后按同一规则生成代号</td></tr>`;
+      }
+      samplesBody.innerHTML = html;
+      samplesWrap.style.display = '';
+    } else {
+      samplesWrap.style.display = 'none';
+    }
+  } else {
+    autoSec.style.display = 'none';
+    samplesWrap.style.display = 'none';
+  }
+
+  // 冲突示警区块
+  const conflicts = Array.isArray(res.conflicts) ? res.conflicts : [];
+  const confSec = document.getElementById('impConflictSection');
+  if (conflicts.length > 0) {
+    confSec.style.display = '';
+    document.getElementById('impConflictTitle').textContent =
+      `发现 ${conflicts.length} 条代号冲突（同一名称对应了不同代号）`;
+    const shown = conflicts.slice(0, 30);
+    let html = shown.map(cf => {
+      const internalTag = cf.source === 'internal'
+        ? ' <span class="badge warn" style="margin-left:4px">文件内部重复</span>'
+        : '';
+      return `
+        <tr>
+          <td><span class="badge">${escapeHtml(categoryLabel(cf.category))}</span></td>
+          <td title="${escapeHtml(cf.key || '')}">${escapeHtml(cf.key || '')}</td>
+          <td class="mono" title="${escapeHtml(cf.existing_code || '')}">${escapeHtml(cf.existing_code || '')}${internalTag}</td>
+          <td class="mono" title="${escapeHtml(cf.incoming_code || '')}">${escapeHtml(cf.incoming_code || '')}</td>
+        </tr>`;
+    }).join('');
+    if (conflicts.length > shown.length) {
+      html += `<tr class="empty-row"><td colspan="4">…其余 ${conflicts.length - shown.length} 条冲突未展开</td></tr>`;
+    }
+    document.getElementById('impConflictBody').innerHTML = html;
+  } else {
+    confSec.style.display = 'none';
+  }
+
+  // 其他提示
+  const warnings = Array.isArray(res.warnings) ? res.warnings.filter(Boolean) : [];
+  const warnSec = document.getElementById('impWarningsSection');
+  if (warnings.length > 0) {
+    warnSec.style.display = '';
+    document.getElementById('impWarningsSummary').textContent = `其他导入提示（${warnings.length} 条，点击展开）`;
+    document.getElementById('impWarningsList').innerHTML =
+      warnings.map(w => `<li>${escapeHtml(String(w))}</li>`).join('');
+  } else {
+    warnSec.style.display = 'none';
+  }
+
+  const btn = document.getElementById('impConfirmBtn');
+  btn.disabled = usableTotal === 0;
+  btn.textContent = usableTotal > 0 ? `确认导入并生效（${usableTotal} 条）` : '确认导入并生效';
+}
+
+async function confirmImportExecute() {
+  if (!pendingImportPath) return;
+  const btn = document.getElementById('impConfirmBtn');
+  const filePath = pendingImportPath;
+  const existingTotal = tables.rows.length + tables.banks.length + tables.others.length;
+  const mode = existingTotal === 0 ? 'replace' : getSelectedImportMode();
+  const savePath = (document.getElementById('rulesPath')?.value || '').trim();
+  const autoGen = !!document.getElementById('impAutoGenChk')?.checked;
+  const conflictPolicy = document.getElementById('impConflictPolicy')?.value || 'keep_existing';
+  const prefixes = getImportPrefixes();
+
+  btn.disabled = true;
+  btn.textContent = '正在导入…';
+  try {
+    const res = await pywebview.api.import_mapping_file(filePath, mode, savePath, autoGen, conflictPolicy, prefixes);
     if (!res || res.error) {
       showToast('导入失败: ' + ((res && res.error) || '未知错误'), 'err');
+      btn.disabled = false;
+      btn.textContent = '确认导入并生效';
       return;
     }
     if (res.tables) {
@@ -2863,25 +3412,36 @@ async function executeImportMapping(filePath, mode) {
     if (res.saved_path) {
       document.getElementById('rulesPath').value = res.saved_path;
     }
+    const modeSel = document.getElementById('importMode');
+    if (modeSel && (mode === 'append' || mode === 'replace')) {
+      modeSel.value = mode;
+    }
     selectedIndex = -1;
     renderTabs();
     renderRules();
     updateMappingSummary({ dirty: false });
     const warnings = res.warnings || [];
     renderImportWarnings(warnings);
+    closeImportConfirmModal();
+
     const added = typeof res.added === 'number'
       ? res.added
       : (tables.rows.length + tables.banks.length + tables.others.length);
+    const updated = res.updated || 0;
+    const genCount = res.generated_count || 0;
     const dups = res.skipped_dups || 0;
-    let msg = mode === 'append'
-      ? `追加导入成功：新增 ${added} 条`
-      : `导入成功：共 ${added} 条`;
-    if (dups > 0) msg += `，跳过重复 ${dups} 条`;
-    msg += '（已自动保存到本机）';
+    const parts = [];
+    parts.push(mode === 'append' ? `新增 ${added} 条` : `导入 ${added} 条`);
+    if (updated > 0) parts.push(`更新 ${updated} 条`);
+    if (genCount > 0) parts.push(`自动生成代号 ${genCount} 条`);
+    if (dups > 0) parts.push(`跳过重复 ${dups} 条`);
+    let msg = '导入成功：' + parts.join('，') + '（已自动保存到本机）';
     if (warnings.length > 0) msg += `，另有 ${warnings.length} 条提示`;
     showToast(msg, 'ok');
   } catch (e) {
     showToast('导入失败: ' + e, 'err');
+    btn.disabled = false;
+    btn.textContent = '确认导入并生效';
   }
 }
 
@@ -2918,7 +3478,8 @@ function isHeaderPasteRow(parts) {
     '代号', '脱敏代号', '替换代号', '备注', '说明'
   ]);
   const nonEmpty = parts.filter(Boolean);
-  if (nonEmpty.length < 2) return false;
+  if (!nonEmpty.length) return false;
+  if (nonEmpty.length === 1) return headerWords.has(nonEmpty[0].toLowerCase());
   let hits = 0;
   nonEmpty.forEach(p => { if (headerWords.has(p.toLowerCase())) hits++; });
   return hits >= 2;
@@ -2930,21 +3491,71 @@ function mappingRowKey(tabKey, row) {
   return `${(row.text || '').toLowerCase()}|${(row.kind || '').toLowerCase()}|${(row.code || '').toLowerCase()}`;
 }
 
-function parsePastedRows(rawText, tabKey) {
+function mappingPrimaryKey(tabKey, row) {
+  if (tabKey === 'rows') return (row.full || row.short || '').trim().toLowerCase();
+  if (tabKey === 'banks') return (row.account || '').trim().toLowerCase();
+  return (row.text || '').trim().toLowerCase();
+}
+
+function nextNonCollidingCode(prefix, usedCodes, counterObj) {
+  const p = prefix || '其他_';
+  while (true) {
+    counterObj.n += 1;
+    const candidate = p + String(counterObj.n).padStart(3, '0');
+    const norm = candidate.toLowerCase();
+    if (!usedCodes.has(norm)) {
+      usedCodes.add(norm);
+      return candidate;
+    }
+  }
+}
+
+function parsePastedRows(rawText, tabKey, opts) {
   const lines = String(rawText || '').split(/\r?\n/);
-  const existingKeys = new Set((tables[tabKey] || []).map(r => mappingRowKey(tabKey, r)));
+  const cfg = opts || {};
+  const autoGenEl = typeof document !== 'undefined' ? document.getElementById('pasteAutoGenChk') : null;
+  const prefixEl = typeof document !== 'undefined' ? document.getElementById('pasteCodePrefix') : null;
+  const autoGenCode = typeof cfg.autoGenCode === 'boolean'
+    ? cfg.autoGenCode
+    : (autoGenEl ? !!autoGenEl.checked : true);
+  const codePrefix = (typeof cfg.prefix === 'string' ? cfg.prefix : (prefixEl ? prefixEl.value : '')).trim()
+    || DEFAULT_CODE_PREFIXES[tabKey] || '其他_';
+
+  const existingList = tables[tabKey] || [];
+  const existingKeys = new Set(existingList.map(r => mappingRowKey(tabKey, r)));
+  const existingPrimaryMap = new Map();
+  const usedCodes = new Set();
+  existingList.forEach(r => {
+    const pk = mappingPrimaryKey(tabKey, r);
+    const c = (r.code || '').trim();
+    if (pk && c && !existingPrimaryMap.has(pk)) existingPrimaryMap.set(pk, c);
+    if (c) usedCodes.add(c.toLowerCase());
+  });
+  Object.keys(TABLE_SPECS).forEach(tk => {
+    (tables[tk] || []).forEach(r => {
+      const c = (r.code || '').trim();
+      if (c) usedCodes.add(c.toLowerCase());
+    });
+  });
+
   const seenKeys = new Set();
+  const seenPrimaryMap = new Map();
   const parsed = [];
+  const conflicts = [];
   let skippedEmpty = 0;
   let skippedHeader = 0;
   let skippedInvalid = 0;
   let skippedDup = 0;
+  let generatedCount = 0;
+
   const cols = TABLE_SPECS[tabKey].cols; // [seq, k1, k2, code, note]
   const k1 = cols[1][0];
   const k2 = cols[2][0];
   const kCode = cols[3][0];
   const kNote = cols[4][0];
-  let seqNum = parseInt(nextSeq(), 10) || 1;
+  const existingSeqs = existingList.map(r => parseInt(r.seq, 10)).filter(n => !isNaN(n));
+  let seqNum = existingSeqs.length ? Math.max(...existingSeqs) + 1 : 1;
+  const codeCounter = { n: 0 };
 
   for (const rawLine of lines) {
     if (!rawLine.trim()) { skippedEmpty++; continue; }
@@ -2952,12 +3563,14 @@ function parsePastedRows(rawText, tabKey) {
     while (parts.length > 0 && parts[parts.length - 1] === '') parts.pop();
     if (!parts.length) { skippedEmpty++; continue; }
     if (isHeaderPasteRow(parts)) { skippedHeader++; continue; }
-    if (parts.length < 2) { skippedInvalid++; continue; }
 
     let seq = '', v1 = '', v2 = '', code = '', note = '';
     const firstIsShortNum = /^\d{1,5}$/.test(parts[0]);
 
-    if (parts.length >= 5) {
+    if (parts.length === 1) {
+      if (!autoGenCode) { skippedInvalid++; continue; }
+      v1 = parts[0];
+    } else if (parts.length >= 5) {
       [seq, v1, v2, code, note] = parts;
     } else if (parts.length === 4) {
       const treatFirstAsSeq = tabKey === 'banks'
@@ -2982,7 +3595,19 @@ function parsePastedRows(rawText, tabKey) {
     }
 
     if (!v1 && !v2) { skippedInvalid++; continue; }
-    if (!code) { skippedInvalid++; continue; }
+
+    const tempRow = { [k1]: v1 || '', [k2]: v2 || '', [kCode]: code || '' };
+    const pk = mappingPrimaryKey(tabKey, tempRow);
+    const hadExplicitCode = !!code;
+
+    if (!code) {
+      if (!autoGenCode) { skippedInvalid++; continue; }
+      if (pk && (existingPrimaryMap.has(pk) || seenPrimaryMap.has(pk))) {
+        skippedDup++;
+        continue;
+      }
+      code = nextNonCollidingCode(codePrefix, usedCodes, codeCounter);
+    }
 
     const row = {
       seq: seq || String(seqNum),
@@ -2996,27 +3621,82 @@ function parsePastedRows(rawText, tabKey) {
       skippedDup++;
       continue;
     }
+
+    // 检测主键值是否与现有表或本次粘贴中的已有记录重复或代号冲突
+    const existingCode = pk ? existingPrimaryMap.get(pk) : undefined;
+    if (existingCode) {
+      if (existingCode.toLowerCase() !== code.toLowerCase()) {
+        conflicts.push({ row, existingCode, source: 'existing' });
+      } else {
+        skippedDup++;
+      }
+      continue;
+    }
+    const seenCode = pk ? seenPrimaryMap.get(pk) : undefined;
+    if (seenCode) {
+      if (seenCode.toLowerCase() !== code.toLowerCase()) {
+        conflicts.push({ row, existingCode: seenCode, source: 'paste' });
+      } else {
+        skippedDup++;
+      }
+      continue;
+    }
+
     seenKeys.add(key);
+    if (pk) seenPrimaryMap.set(pk, code);
+    usedCodes.add(code.toLowerCase());
     if (!seq) seqNum++;
+    if (!hadExplicitCode) {
+      row._autoGenerated = true;
+      generatedCount++;
+    }
     parsed.push(row);
   }
 
-  return { rows: parsed, skippedEmpty, skippedHeader, skippedInvalid, skippedDup };
+  return {
+    rows: parsed,
+    conflicts,
+    conflictCount: conflicts.length,
+    generatedCount,
+    skippedEmpty,
+    skippedHeader,
+    skippedInvalid,
+    skippedDup,
+  };
+}
+
+function onPasteAutoGenToggle() {
+  const checked = !!document.getElementById('pasteAutoGenChk')?.checked;
+  const wrap = document.getElementById('pastePrefixWrap');
+  if (wrap) wrap.style.opacity = checked ? '1' : '0.5';
+  const inp = document.getElementById('pasteCodePrefix');
+  if (inp) inp.disabled = !checked;
+  updatePastePreview();
 }
 
 function openPasteModal() {
   const s = spec();
   document.getElementById('pasteModalTitle').textContent = `批量粘贴到「${s.name}」`;
   const hints = {
-    rows: '推荐列顺序：<b>公司名称 [Tab] 公司简称 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列、3 列「名称/简称/代号」，或 2 列「公司名称 [Tab] 代号」）。',
-    banks: '推荐列顺序：<b>银行账号 [Tab] 开户行 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列，或 2 列「银行账号 [Tab] 代号」）。',
-    others: '推荐列顺序：<b>内容 [Tab] 类型 [Tab] 代号 [Tab] 备注</b>（也支持含「序号」的 5 列，或 2 列「内容 [Tab] 代号」）。',
+    rows: '支持只贴 1 列原始名称（自动生成代号），或从 Excel 复制多列粘贴（如：<b>公司名称 [Tab] 公司简称 [Tab] 代号 [Tab] 备注</b>，或 2 列「公司名称 [Tab] 代号」）。',
+    banks: '支持只贴 1 列银行账号（自动生成代号），或从 Excel 复制多列粘贴（如：<b>银行账号 [Tab] 开户行 [Tab] 代号 [Tab] 备注</b>，或 2 列「银行账号 [Tab] 代号」）。',
+    others: '支持只贴 1 列敏感内容（自动生成代号），或从 Excel 复制多列粘贴（如：<b>内容 [Tab] 类型 [Tab] 代号 [Tab] 备注</b>，或 2 列「内容 [Tab] 代号」）。',
   };
   document.getElementById('pasteFormatHint').innerHTML =
-    (hints[currentTab] || '') + '<br>支持直接从 Excel / WPS 复制粘贴（Tab 或逗号分隔），自动忽略表头行、空行并去重。';
+    (hints[currentTab] || '') + '<br>支持 Tab 或逗号分隔，自动忽略表头行、空行并检测重复与代号冲突。';
+  const chk = document.getElementById('pasteAutoGenChk');
+  if (chk) chk.checked = true;
+  const prefixInp = document.getElementById('pasteCodePrefix');
+  if (prefixInp) {
+    prefixInp.value = DEFAULT_CODE_PREFIXES[currentTab] || '其他_';
+    prefixInp.disabled = false;
+  }
+  const wrap = document.getElementById('pastePrefixWrap');
+  if (wrap) wrap.style.opacity = '1';
   const ta = document.getElementById('pasteTextarea');
   ta.value = '';
   updatePastePreview();
+  resetModalPosition('pasteModal');
   document.getElementById('pasteModal').classList.add('show');
   setTimeout(() => ta.focus(), 40);
 }
@@ -3031,11 +3711,13 @@ function updatePastePreview() {
   const parsed = parsePastedRows(raw, currentTab);
   lastParsedPaste = parsed;
   const infoEl = document.getElementById('pastePreviewInfo');
+  const conflictAlert = document.getElementById('pasteConflictAlert');
   const wrap = document.getElementById('pastePreviewWrap');
   const btn = document.getElementById('pasteSubmitBtn');
 
   if (!raw.trim()) {
     infoEl.textContent = '请粘贴数据行，系统会自动识别列结构并跳过表头。';
+    if (conflictAlert) conflictAlert.style.display = 'none';
     wrap.style.display = 'none';
     btn.disabled = true;
     btn.textContent = '追加到当前分类';
@@ -3043,25 +3725,61 @@ function updatePastePreview() {
   }
 
   const notes = [];
+  if (parsed.generatedCount) notes.push(`自动生成代号 ${parsed.generatedCount} 条`);
+  if (parsed.conflictCount) notes.push(`代号冲突 ${parsed.conflictCount} 条（将跳过）`);
   if (parsed.skippedHeader) notes.push(`跳过表头 ${parsed.skippedHeader} 行`);
   if (parsed.skippedDup) notes.push(`自动去重 ${parsed.skippedDup} 行`);
   if (parsed.skippedInvalid) notes.push(`格式不完整跳过 ${parsed.skippedInvalid} 行`);
   infoEl.textContent = `已识别 ${parsed.rows.length} 条有效数据` + (notes.length ? `（${notes.join('，')}）` : '');
 
+  if (conflictAlert) {
+    if (parsed.conflictCount > 0) {
+      conflictAlert.style.display = '';
+      conflictAlert.textContent = `检测到 ${parsed.conflictCount} 条记录与现有代号冲突（同一名称对应了不同代号），确认追加时将自动跳过这些冲突行。`;
+    } else {
+      conflictAlert.style.display = 'none';
+    }
+  }
+
   btn.disabled = parsed.rows.length === 0;
   btn.textContent = parsed.rows.length > 0 ? `追加 ${parsed.rows.length} 条到「${spec().name}」` : '追加到当前分类';
 
-  if (parsed.rows.length > 0) {
+  if (parsed.rows.length > 0 || parsed.conflictCount > 0) {
     const cols = spec().cols;
-    document.getElementById('pastePreviewHead').innerHTML = cols.map(([, l]) => `<th>${escapeHtml(l)}</th>`).join('');
-    const sample = parsed.rows.slice(0, 6);
-    const rowsHtml = sample.map(r =>
-      '<tr>' + cols.map(([k], idx) =>
+    document.getElementById('pastePreviewHead').innerHTML =
+      cols.map(([, l]) => `<th>${escapeHtml(l)}</th>`).join('') + '<th style="width:150px">状态</th>';
+
+    const previewItems = [];
+    parsed.conflicts.slice(0, 4).forEach(cf => previewItems.push({ kind: 'conflict', row: cf.row, existingCode: cf.existingCode, source: cf.source }));
+    const remainSlots = Math.max(4, 8 - previewItems.length);
+    parsed.rows.slice(0, remainSlots).forEach(r => previewItems.push({ kind: r._autoGenerated ? 'autogen' : 'ok', row: r }));
+
+    const rowsHtml = previewItems.map(item => {
+      const r = item.row;
+      const cls = item.kind === 'conflict' ? ' class="row-conflict"' : '';
+      let badgeHtml = '<span class="badge ok">可追加</span>';
+      if (item.kind === 'conflict') {
+        const tip = item.source === 'paste'
+          ? `与上方粘贴代号「${item.existingCode}」冲突`
+          : `现有代号：${item.existingCode}`;
+        badgeHtml = `<span class="badge warn" title="${escapeHtml(tip)}">与现有代号冲突（将跳过）</span>`;
+      } else if (item.kind === 'autogen') {
+        badgeHtml = '<span class="badge accent">自动生成代号</span>';
+      }
+      return `<tr${cls}>` + cols.map(([k], idx) =>
         `<td class="${idx === 0 ? 'mono' : ''}" title="${escapeHtml(r[k] || '')}">${escapeHtml(r[k] || '')}</td>`
-      ).join('') + '</tr>'
-    ).join('');
-    const moreHtml = parsed.rows.length > sample.length
-      ? `<tr class="empty-row"><td colspan="${cols.length}">…其余 ${parsed.rows.length - sample.length} 条将在确认后一并追加</td></tr>`
+      ).join('') + `<td>${badgeHtml}</td></tr>`;
+    }).join('');
+
+    const shownValid = previewItems.filter(it => it.kind !== 'conflict').length;
+    const shownConflicts = previewItems.filter(it => it.kind === 'conflict').length;
+    const hiddenValid = Math.max(0, parsed.rows.length - shownValid);
+    const hiddenConflicts = Math.max(0, parsed.conflictCount - shownConflicts);
+    const moreParts = [];
+    if (hiddenValid > 0) moreParts.push(`其余 ${hiddenValid} 条有效数据`);
+    if (hiddenConflicts > 0) moreParts.push(`${hiddenConflicts} 条冲突项`);
+    const moreHtml = moreParts.length
+      ? `<tr class="empty-row"><td colspan="${cols.length + 1}">…${moreParts.join('、')}将在确认后一并处理</td></tr>`
       : '';
     document.getElementById('pastePreviewBody').innerHTML = rowsHtml + moreHtml;
     wrap.style.display = '';
@@ -3077,29 +3795,39 @@ async function submitPasteModal() {
     return;
   }
   const target = curRows();
-  parsed.rows.forEach(r => target.push(r));
+  parsed.rows.forEach(r => {
+    const clean = {};
+    spec().cols.forEach(([k]) => { clean[k] = r[k] || ''; });
+    target.push(clean);
+  });
   const added = parsed.rows.length;
+  const genCount = parsed.generatedCount || 0;
+  const conflicts = parsed.conflictCount || 0;
   const dups = parsed.skippedDup || 0;
   const autoSave = document.getElementById('pasteAutoSave')?.checked;
   closePasteModal();
   renderTabs();
   renderRules();
+  const extra = [];
+  if (genCount > 0) extra.push(`自动生成代号 ${genCount} 条`);
+  if (conflicts > 0) extra.push(`跳过冲突 ${conflicts} 条`);
+  if (dups > 0) extra.push(`去重 ${dups} 条`);
+  const extraStr = extra.length ? '，' + extra.join('，') : '';
+
   if (autoSave && document.getElementById('rulesPath')?.value.trim()) {
     const saved = await saveConfig(true);
     updateMappingSummary({ dirty: !saved });
-    let msg = `已追加 ${added} 条到「${spec().name}」`;
-    if (dups > 0) msg += `，去重 ${dups} 条`;
-    msg += saved ? '（已自动保存到本机）' : '（自动保存失败，请手动点保存）';
+    const msg = `已追加 ${added} 条到「${spec().name}」${extraStr}`
+      + (saved ? '（已自动保存到本机）' : '（自动保存失败，请手动点保存）');
     showToast(msg, saved ? 'ok' : 'err');
   } else {
     updateMappingSummary({ dirty: true });
-    let msg = `已追加 ${added} 条到「${spec().name}」` + (dups > 0 ? `，去重 ${dups} 条` : '') + '，请点击「保存映射表」';
-    showToast(msg, 'ok');
+    showToast(`已追加 ${added} 条到「${spec().name}」${extraStr}，请点击「保存映射表」`, 'ok');
   }
 }
 
 async function chooseRules() {
-  const p = await pywebview.api.pick_open_json();
+  const p = await pywebview.api.pick_open_json('mapping');
   if (p) { document.getElementById('rulesPath').value = p; await loadRules(); }
 }
 
@@ -3157,8 +3885,48 @@ function openModal(title, r) {
     inp.value = r[k] || '';
     grp.appendChild(lab);
     grp.appendChild(inp);
+
+    if (currentTab === 'others' && k === 'kind') {
+      inp.setAttribute('list', 'otherKindList');
+      inp.placeholder = '请选择下方常用类型，或自行填写';
+      const dl = document.createElement('datalist');
+      dl.id = 'otherKindList';
+      OTHER_KIND_PRESETS.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item;
+        dl.appendChild(opt);
+      });
+      grp.appendChild(dl);
+
+      const pillRow = document.createElement('div');
+      pillRow.className = 'preset-pills';
+      const syncPills = () => {
+        const cur = inp.value.trim();
+        pillRow.querySelectorAll('.preset-pill').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.val === cur);
+        });
+      };
+      OTHER_KIND_PRESETS.forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'preset-pill';
+        btn.dataset.val = item;
+        btn.textContent = item;
+        btn.onclick = () => {
+          inp.value = item;
+          syncPills();
+          inp.focus();
+        };
+        pillRow.appendChild(btn);
+      });
+      inp.addEventListener('input', syncPills);
+      syncPills();
+      grp.appendChild(pillRow);
+    }
+
     box.appendChild(grp);
   });
+  resetModalPosition('editModal');
   document.getElementById('editModal').classList.add('show');
 }
 function closeModal() { document.getElementById('editModal').classList.remove('show'); }
@@ -3188,7 +3956,7 @@ async function saveConfig(silent) {
 
 async function chooseInput() {
   const folder = document.querySelector('input[name=mode]:checked').value === 'folder';
-  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  const p = folder ? await pywebview.api.pick_dir('input') : await pywebview.api.pick_open_doc();
   if (p) {
     document.getElementById('inputPath').value = p;
     outputEditedManually = false;
@@ -3199,7 +3967,7 @@ async function chooseInput() {
   }
 }
 async function chooseOutput() {
-  const p = await pywebview.api.pick_dir();
+  const p = await pywebview.api.pick_dir('output');
   if (p) {
     document.getElementById('outputDir').value = p;
     outputEditedManually = true;
@@ -3796,6 +4564,7 @@ function editPatternRule(i, isNew) {
       </div>
     </div>`;
   updatePatternModalFields();
+  resetModalPosition('patternModal');
   document.getElementById('patternModal').classList.add('show');
 }
 function closePatternModal() {
@@ -3882,7 +4651,7 @@ async function savePatterns() {
 }
 
 async function choosePatterns() {
-  const p = await pywebview.api.pick_open_json();
+  const p = await pywebview.api.pick_open_json('patterns');
   if (!p) return;
   const res = await pywebview.api.load_patterns_file(p);
   if (res && res.error) { showToast('导入失败: ' + res.error, 'err'); return; }
@@ -4047,7 +4816,7 @@ async function openLogsDir() {
 
 // ---- 一键还原 ----
 async function chooseRestoreKey() {
-  const p = await pywebview.api.pick_open_json();
+  const p = await pywebview.api.pick_open_json('restore_key');
   if (p) document.getElementById('restoreKeyPath').value = p;
 }
 async function restoreTextNow() {
@@ -4067,7 +4836,7 @@ function copyRestoredText() {
 }
 async function chooseRestoreInput() {
   const folder = document.querySelector('input[name=restoreMode]:checked').value === 'folder';
-  const p = folder ? await pywebview.api.pick_dir() : await pywebview.api.pick_open_doc();
+  const p = folder ? await pywebview.api.pick_dir('restore_input') : await pywebview.api.pick_open_doc();
   if (p) {
     document.getElementById('restoreInputPath').value = p;
     restoreOutputEditedManually = false;
@@ -4075,7 +4844,7 @@ async function chooseRestoreInput() {
   }
 }
 async function chooseRestoreOutput() {
-  const p = await pywebview.api.pick_dir();
+  const p = await pywebview.api.pick_dir('restore_output');
   if (p) {
     document.getElementById('restoreOutputDir').value = p;
     restoreOutputEditedManually = true;
@@ -4210,6 +4979,7 @@ function openUpdateDialog() {
   if (cachedUpdateInfo && cachedUpdateInfo.available) {
     document.getElementById('updateProgressBox').style.display = 'none';
     renderUpdateModalDetail(cachedUpdateInfo);
+    resetModalPosition('updateModal');
     document.getElementById('updateModal').classList.add('show');
     return;
   }
@@ -4220,7 +4990,9 @@ async function checkUpdateNow(force) {
   document.getElementById('updateBody').innerHTML = '正在检查更新…';
   document.getElementById('updateInstallBtn').style.display = 'none';
   document.getElementById('updateProgressBox').style.display = 'none';
-  document.getElementById('updateModal').classList.add('show');
+  const um = document.getElementById('updateModal');
+  if (!um.classList.contains('show')) resetModalPosition('updateModal');
+  um.classList.add('show');
   let res;
   updateCheckInFlight = true;
   try {

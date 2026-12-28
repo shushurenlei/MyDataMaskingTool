@@ -1,6 +1,7 @@
 use crate::mapping::{load_config, BankRow, CompanyRow, OtherRow, Tables};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -9,6 +10,48 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 const MAX_DETAILED_WARNINGS: usize = 20;
+const MAX_GENERATED_SAMPLES: usize = 10;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MappingConflict {
+    pub category: String,
+    pub key: String,
+    pub existing_code: String,
+    pub incoming_code: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GeneratedCodeSample {
+    pub category: String,
+    pub name: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ImportOptions {
+    #[serde(default)]
+    pub auto_gen_code: bool,
+    #[serde(default)]
+    pub prefixes: HashMap<String, String>,
+}
+
+impl ImportOptions {
+    fn prefix_for(&self, key: &str) -> String {
+        let default = match key {
+            "rows" => "公司_",
+            "banks" => "银行_",
+            "others" => "其他_",
+            _ => "代号_",
+        };
+        self.prefixes
+            .get(key)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default)
+            .to_string()
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ImportOutcome {
@@ -16,11 +59,15 @@ pub struct ImportOutcome {
     pub pan_alias_code: HashMap<String, String>,
     pub warnings: Vec<String>,
     pub source_kind: String,
+    pub missing_code_count: usize,
+    pub generated_count: usize,
+    pub generated_samples: Vec<GeneratedCodeSample>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct MergeStats {
     pub added: usize,
+    pub updated: usize,
     pub skipped_dups: usize,
 }
 
@@ -869,14 +916,12 @@ fn match_header(headers: &[String], allow_category_routing: bool) -> HeaderMap {
         }
     }
 
-    if hm.code.is_some() {
-        if hm.full.is_some() || (hm.short.is_some() && hm.account.is_none() && hm.text.is_none()) {
-            hm.kind = Some(TableKind::Company);
-        } else if hm.account.is_some() {
-            hm.kind = Some(TableKind::Bank);
-        } else if hm.text.is_some() {
-            hm.kind = Some(TableKind::Other);
-        }
+    if hm.full.is_some() || (hm.short.is_some() && hm.account.is_none() && hm.text.is_none()) {
+        hm.kind = Some(TableKind::Company);
+    } else if hm.account.is_some() {
+        hm.kind = Some(TableKind::Bank);
+    } else if hm.text.is_some() {
+        hm.kind = Some(TableKind::Other);
     }
     hm
 }
@@ -930,13 +975,122 @@ fn detect_category_override(val: &str) -> Option<TableKind> {
     }
 }
 
+fn collect_existing_codes(tables: &Tables) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for r in &tables.rows {
+        let c = r.code.trim();
+        if !c.is_empty() {
+            set.insert(c.to_lowercase());
+        }
+    }
+    for b in &tables.banks {
+        let c = b.code.trim();
+        if !c.is_empty() {
+            set.insert(c.to_lowercase());
+        }
+    }
+    for o in &tables.others {
+        let c = o.code.trim();
+        if !c.is_empty() {
+            set.insert(c.to_lowercase());
+        }
+    }
+    set
+}
+
+fn next_unique_code(prefix: &str, seq: &mut usize, used_codes: &mut HashSet<String>) -> String {
+    loop {
+        let cand = format!("{}{:03}", prefix, *seq);
+        *seq += 1;
+        if used_codes.insert(cand.to_lowercase()) {
+            return cand;
+        }
+    }
+}
+
+fn fill_generated_codes(
+    tables: &mut Tables,
+    opts: &ImportOptions,
+    existing: Option<&Tables>,
+) -> (usize, Vec<GeneratedCodeSample>) {
+    if !opts.auto_gen_code {
+        return (0, Vec::new());
+    }
+    let mut used_codes = existing.map(collect_existing_codes).unwrap_or_default();
+    used_codes.extend(collect_existing_codes(tables));
+
+    let row_prefix = opts.prefix_for("rows");
+    let bank_prefix = opts.prefix_for("banks");
+    let other_prefix = opts.prefix_for("others");
+
+    let mut row_seq = 1usize;
+    let mut bank_seq = 1usize;
+    let mut other_seq = 1usize;
+    let mut generated_count = 0usize;
+    let mut samples: Vec<GeneratedCodeSample> = Vec::new();
+
+    for r in &mut tables.rows {
+        if r.code.trim().is_empty() {
+            let code = next_unique_code(&row_prefix, &mut row_seq, &mut used_codes);
+            r.code = code.clone();
+            generated_count += 1;
+            if samples.len() < MAX_GENERATED_SAMPLES {
+                let name = if !r.full.trim().is_empty() {
+                    r.full.clone()
+                } else {
+                    r.short.clone()
+                };
+                samples.push(GeneratedCodeSample {
+                    category: "公司映射".to_string(),
+                    name,
+                    code,
+                });
+            }
+        }
+    }
+
+    for b in &mut tables.banks {
+        if b.code.trim().is_empty() {
+            let code = next_unique_code(&bank_prefix, &mut bank_seq, &mut used_codes);
+            b.code = code.clone();
+            generated_count += 1;
+            if samples.len() < MAX_GENERATED_SAMPLES {
+                samples.push(GeneratedCodeSample {
+                    category: "银行账户".to_string(),
+                    name: b.account.clone(),
+                    code,
+                });
+            }
+        }
+    }
+
+    for o in &mut tables.others {
+        if o.code.trim().is_empty() {
+            let code = next_unique_code(&other_prefix, &mut other_seq, &mut used_codes);
+            o.code = code.clone();
+            generated_count += 1;
+            if samples.len() < MAX_GENERATED_SAMPLES {
+                samples.push(GeneratedCodeSample {
+                    category: "其他信息".to_string(),
+                    name: o.text.clone(),
+                    code,
+                });
+            }
+        }
+    }
+
+    (generated_count, samples)
+}
+
 /// Processes parsed rows (with 1-based row numbers) from a single worksheet or CSV.
 /// Returns `true` if a valid standard header was recognized.
 fn ingest_rows(
     label: &str,
     rows: &[(usize, Vec<String>)],
     allow_category_routing: bool,
+    auto_gen_code: bool,
     tables: &mut Tables,
+    missing_code_count: &mut usize,
     warnings: &mut WarningCollector,
 ) -> bool {
     let first_non_empty = rows
@@ -975,7 +1129,8 @@ fn ingest_rows(
                 if full.is_empty() && hm.full.is_none() {
                     full = cell_at(row, hm.text);
                 }
-                if (!full.is_empty() || !short.is_empty()) && !code.is_empty() {
+                let has_primary = !full.is_empty() || !short.is_empty();
+                if has_primary && !code.is_empty() {
                     tables.rows.push(CompanyRow {
                         seq,
                         full,
@@ -983,6 +1138,22 @@ fn ingest_rows(
                         code,
                         note,
                     });
+                } else if has_primary && code.is_empty() {
+                    *missing_code_count += 1;
+                    if auto_gen_code {
+                        tables.rows.push(CompanyRow {
+                            seq,
+                            full,
+                            short,
+                            code: String::new(),
+                            note,
+                        });
+                    } else {
+                        warnings.push_detail(format!(
+                            "「{}」第 {} 行缺少代号，已跳过",
+                            label, row_num
+                        ));
+                    }
                 } else {
                     warnings.push_detail(format!(
                         "「{}」第 {} 行缺少公司名称或代号，已跳过",
@@ -1007,6 +1178,22 @@ fn ingest_rows(
                         code,
                         note,
                     });
+                } else if !account.is_empty() && code.is_empty() {
+                    *missing_code_count += 1;
+                    if auto_gen_code {
+                        tables.banks.push(BankRow {
+                            seq,
+                            account,
+                            bank,
+                            code: String::new(),
+                            note,
+                        });
+                    } else {
+                        warnings.push_detail(format!(
+                            "「{}」第 {} 行缺少代号，已跳过",
+                            label, row_num
+                        ));
+                    }
                 } else {
                     warnings.push_detail(format!(
                         "「{}」第 {} 行缺少银行账号或代号，已跳过",
@@ -1034,6 +1221,22 @@ fn ingest_rows(
                         code,
                         note,
                     });
+                } else if !text.is_empty() && code.is_empty() {
+                    *missing_code_count += 1;
+                    if auto_gen_code {
+                        tables.others.push(OtherRow {
+                            seq,
+                            text,
+                            kind,
+                            code: String::new(),
+                            note,
+                        });
+                    } else {
+                        warnings.push_detail(format!(
+                            "「{}」第 {} 行缺少代号，已跳过",
+                            label, row_num
+                        ));
+                    }
                 } else {
                     warnings.push_detail(format!(
                         "「{}」第 {} 行缺少内容或代号，已跳过",
@@ -1047,7 +1250,11 @@ fn ingest_rows(
     true
 }
 
-fn import_xlsx(path: &Path) -> Result<ImportOutcome, String> {
+fn import_xlsx(
+    path: &Path,
+    opts: &ImportOptions,
+    existing: Option<&Tables>,
+) -> Result<ImportOutcome, String> {
     let f = File::open(path).map_err(|e| format!("无法打开 Excel 文件: {}", e))?;
     let mut archive =
         ZipArchive::new(f).map_err(|e| format!("无法解析 Excel 文件（非有效 xlsx）: {}", e))?;
@@ -1107,6 +1314,7 @@ fn import_xlsx(path: &Path) -> Result<ImportOutcome, String> {
 
     let mut tables = Tables::default();
     let mut warnings = WarningCollector::new();
+    let mut missing_code_count = 0usize;
     let mut valid_tables = 0usize;
 
     for (sheet_name, target) in sheet_targets {
@@ -1117,13 +1325,23 @@ fn import_xlsx(path: &Path) -> Result<ImportOutcome, String> {
             continue;
         };
         let rows = parse_worksheet_rows(xml, &shared_strings)?;
-        if ingest_rows(&sheet_name, &rows, false, &mut tables, &mut warnings) {
+        if ingest_rows(
+            &sheet_name,
+            &rows,
+            false,
+            opts.auto_gen_code,
+            &mut tables,
+            &mut missing_code_count,
+            &mut warnings,
+        ) {
             valid_tables += 1;
         }
     }
 
+    let (generated_count, generated_samples) = fill_generated_codes(&mut tables, opts, existing);
+
     let total_rows = tables.rows.len() + tables.banks.len() + tables.others.len();
-    if total_rows == 0 && valid_tables == 0 {
+    if total_rows == 0 && missing_code_count == 0 && valid_tables == 0 {
         return Err(
             "未在文件中识别到有效的映射数据，建议先点击「下载 Excel 模板」查看标准表头"
                 .to_string(),
@@ -1135,6 +1353,9 @@ fn import_xlsx(path: &Path) -> Result<ImportOutcome, String> {
         pan_alias_code: HashMap::new(),
         warnings: warnings.finish(),
         source_kind: "xlsx".to_string(),
+        missing_code_count,
+        generated_count,
+        generated_samples,
     })
 }
 
@@ -1209,7 +1430,11 @@ fn parse_csv_rfc4180(input: &str) -> Vec<(usize, Vec<String>)> {
     rows
 }
 
-fn import_csv(path: &Path) -> Result<ImportOutcome, String> {
+fn import_csv(
+    path: &Path,
+    opts: &ImportOptions,
+    existing: Option<&Tables>,
+) -> Result<ImportOutcome, String> {
     let bytes = fs::read(path).map_err(|e| format!("无法读取 CSV 文件: {}", e))?;
     let text = match std::str::from_utf8(&bytes) {
         Ok(s) => s.trim_start_matches('\u{FEFF}').to_string(),
@@ -1227,10 +1452,21 @@ fn import_csv(path: &Path) -> Result<ImportOutcome, String> {
 
     let mut tables = Tables::default();
     let mut warnings = WarningCollector::new();
-    let matched = ingest_rows(label, &rows, true, &mut tables, &mut warnings);
+    let mut missing_code_count = 0usize;
+    let matched = ingest_rows(
+        label,
+        &rows,
+        true,
+        opts.auto_gen_code,
+        &mut tables,
+        &mut missing_code_count,
+        &mut warnings,
+    );
+
+    let (generated_count, generated_samples) = fill_generated_codes(&mut tables, opts, existing);
 
     let total_rows = tables.rows.len() + tables.banks.len() + tables.others.len();
-    if total_rows == 0 && !matched {
+    if total_rows == 0 && missing_code_count == 0 && !matched {
         return Err(
             "未在文件中识别到有效的映射数据，建议先点击「下载 Excel 模板」查看标准表头"
                 .to_string(),
@@ -1242,10 +1478,17 @@ fn import_csv(path: &Path) -> Result<ImportOutcome, String> {
         pan_alias_code: HashMap::new(),
         warnings: warnings.finish(),
         source_kind: "csv".to_string(),
+        missing_code_count,
+        generated_count,
+        generated_samples,
     })
 }
 
-pub fn import_mapping_file(path: &Path) -> Result<ImportOutcome, String> {
+pub fn import_mapping_file_with_options(
+    path: &Path,
+    opts: &ImportOptions,
+    existing: Option<&Tables>,
+) -> Result<ImportOutcome, String> {
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -1254,56 +1497,325 @@ pub fn import_mapping_file(path: &Path) -> Result<ImportOutcome, String> {
 
     match ext.as_str() {
         "json" => {
-            let cfg = load_config(path)?;
+            let mut cfg = load_config(path)?;
+            let mut missing_code_count = 0usize;
+            for r in &cfg.tables.rows {
+                if (!r.full.trim().is_empty() || !r.short.trim().is_empty())
+                    && r.code.trim().is_empty()
+                {
+                    missing_code_count += 1;
+                }
+            }
+            for b in &cfg.tables.banks {
+                if !b.account.trim().is_empty() && b.code.trim().is_empty() {
+                    missing_code_count += 1;
+                }
+            }
+            for o in &cfg.tables.others {
+                if !o.text.trim().is_empty() && o.code.trim().is_empty() {
+                    missing_code_count += 1;
+                }
+            }
+            let (generated_count, generated_samples) =
+                fill_generated_codes(&mut cfg.tables, opts, existing);
             Ok(ImportOutcome {
                 tables: cfg.tables,
                 pan_alias_code: cfg.pan_alias_code,
                 warnings: Vec::new(),
                 source_kind: "json".to_string(),
+                missing_code_count,
+                generated_count,
+                generated_samples,
             })
         }
-        "xlsx" => import_xlsx(path),
-        "csv" => import_csv(path),
+        "xlsx" => import_xlsx(path, opts, existing),
+        "csv" => import_csv(path, opts, existing),
         _ => Err("不支持的文件格式，请选择 .xlsx、.csv 或 .json 文件".to_string()),
     }
 }
 
+pub fn import_mapping_file(path: &Path) -> Result<ImportOutcome, String> {
+    let outcome = import_mapping_file_with_options(path, &ImportOptions::default(), None)?;
+    let total = outcome.tables.rows.len() + outcome.tables.banks.len() + outcome.tables.others.len();
+    if outcome.source_kind != "json" && total == 0 && outcome.missing_code_count == 0 {
+        return Err(
+            "未在文件中识别到有效的映射数据，建议先点击「下载 Excel 模板」查看标准表头"
+                .to_string(),
+        );
+    }
+    Ok(outcome)
+}
+
 // ============================================================================
-// Table Merge (replace / append)
+// Conflict Detection
+// ============================================================================
+
+fn company_aliases(r: &CompanyRow) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut seen = HashSet::new();
+    let full = r.full.trim();
+    if !full.is_empty() && seen.insert(full.to_lowercase()) {
+        keys.push(full.to_string());
+    }
+    for part in r.short.split('/') {
+        let s = part.trim();
+        if !s.is_empty() && seen.insert(s.to_lowercase()) {
+            keys.push(s.to_string());
+        }
+    }
+    keys
+}
+
+pub fn detect_conflicts(
+    existing: &Tables,
+    incoming: &Tables,
+    mode: &str,
+) -> Vec<MappingConflict> {
+    let mut conflicts: Vec<MappingConflict> = Vec::new();
+    let mut seen_conflicts: HashSet<(String, String, String, String)> = HashSet::new();
+
+    let mut push_conflict = |category: &str,
+                             key: String,
+                             existing_code: String,
+                             incoming_code: String,
+                             source: &str| {
+        let dedup = (
+            category.to_string(),
+            key.to_lowercase(),
+            existing_code.clone(),
+            incoming_code.clone(),
+        );
+        if seen_conflicts.insert(dedup) {
+            conflicts.push(MappingConflict {
+                category: category.to_string(),
+                key,
+                existing_code,
+                incoming_code,
+                source: source.to_string(),
+            });
+        }
+    };
+
+    // 1. Internal conflicts within incoming
+    {
+        let mut seen_company: HashMap<String, String> = HashMap::new();
+        for r in &incoming.rows {
+            let code = r.code.trim();
+            if code.is_empty() {
+                continue;
+            }
+            for k in company_aliases(r) {
+                let kl = k.to_lowercase();
+                if let Some(prev_code) = seen_company.get(&kl) {
+                    if prev_code.to_lowercase() != code.to_lowercase() {
+                        push_conflict(
+                            "公司映射",
+                            k,
+                            prev_code.clone(),
+                            code.to_string(),
+                            "internal",
+                        );
+                    }
+                } else {
+                    seen_company.insert(kl, code.to_string());
+                }
+            }
+        }
+
+        let mut seen_bank: HashMap<String, String> = HashMap::new();
+        for b in &incoming.banks {
+            let acc = b.account.trim();
+            let code = b.code.trim();
+            if acc.is_empty() || code.is_empty() {
+                continue;
+            }
+            let al = acc.to_lowercase();
+            if let Some(prev_code) = seen_bank.get(&al) {
+                if prev_code.to_lowercase() != code.to_lowercase() {
+                    push_conflict(
+                        "银行账户",
+                        acc.to_string(),
+                        prev_code.clone(),
+                        code.to_string(),
+                        "internal",
+                    );
+                }
+            } else {
+                seen_bank.insert(al, code.to_string());
+            }
+        }
+
+        let mut seen_other: HashMap<String, String> = HashMap::new();
+        for o in &incoming.others {
+            let txt = o.text.trim();
+            let code = o.code.trim();
+            if txt.is_empty() || code.is_empty() {
+                continue;
+            }
+            let tl = txt.to_lowercase();
+            if let Some(prev_code) = seen_other.get(&tl) {
+                if prev_code.to_lowercase() != code.to_lowercase() {
+                    push_conflict(
+                        "其他信息",
+                        txt.to_string(),
+                        prev_code.clone(),
+                        code.to_string(),
+                        "internal",
+                    );
+                }
+            } else {
+                seen_other.insert(tl, code.to_string());
+            }
+        }
+    }
+
+    // 2. Conflicts against existing table (only in append mode)
+    if mode == "append" {
+        let mut exist_company: HashMap<String, String> = HashMap::new();
+        for r in &existing.rows {
+            let code = r.code.trim();
+            if code.is_empty() {
+                continue;
+            }
+            for k in company_aliases(r) {
+                exist_company.entry(k.to_lowercase()).or_insert_with(|| code.to_string());
+            }
+        }
+        for r in &incoming.rows {
+            let code = r.code.trim();
+            if code.is_empty() {
+                continue;
+            }
+            for k in company_aliases(r) {
+                if let Some(ex_code) = exist_company.get(&k.to_lowercase()) {
+                    if ex_code.to_lowercase() != code.to_lowercase() {
+                        push_conflict(
+                            "公司映射",
+                            k,
+                            ex_code.clone(),
+                            code.to_string(),
+                            "existing",
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut exist_bank: HashMap<String, String> = HashMap::new();
+        for b in &existing.banks {
+            let acc = b.account.trim();
+            let code = b.code.trim();
+            if !acc.is_empty() && !code.is_empty() {
+                exist_bank
+                    .entry(acc.to_lowercase())
+                    .or_insert_with(|| code.to_string());
+            }
+        }
+        for b in &incoming.banks {
+            let acc = b.account.trim();
+            let code = b.code.trim();
+            if acc.is_empty() || code.is_empty() {
+                continue;
+            }
+            if let Some(ex_code) = exist_bank.get(&acc.to_lowercase()) {
+                if ex_code.to_lowercase() != code.to_lowercase() {
+                    push_conflict(
+                        "银行账户",
+                        acc.to_string(),
+                        ex_code.clone(),
+                        code.to_string(),
+                        "existing",
+                    );
+                }
+            }
+        }
+
+        let mut exist_other: HashMap<String, String> = HashMap::new();
+        for o in &existing.others {
+            let txt = o.text.trim();
+            let code = o.code.trim();
+            if !txt.is_empty() && !code.is_empty() {
+                exist_other
+                    .entry(txt.to_lowercase())
+                    .or_insert_with(|| code.to_string());
+            }
+        }
+        for o in &incoming.others {
+            let txt = o.text.trim();
+            let code = o.code.trim();
+            if txt.is_empty() || code.is_empty() {
+                continue;
+            }
+            if let Some(ex_code) = exist_other.get(&txt.to_lowercase()) {
+                if ex_code.to_lowercase() != code.to_lowercase() {
+                    push_conflict(
+                        "其他信息",
+                        txt.to_string(),
+                        ex_code.clone(),
+                        code.to_string(),
+                        "existing",
+                    );
+                }
+            }
+        }
+    }
+
+    conflicts
+}
+
+// ============================================================================
+// Table Merge (replace / append with conflict policy)
 // ============================================================================
 
 fn next_seq_seed<I: Iterator<Item = usize>>(nums: I, len: usize) -> usize {
     nums.max().unwrap_or(0).max(len)
 }
 
+fn company_primary_key(r: &CompanyRow) -> String {
+    let full = r.full.trim();
+    if !full.is_empty() {
+        full.to_lowercase()
+    } else {
+        r.short.trim().to_lowercase()
+    }
+}
+
 pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables, MergeStats) {
+    merge_tables_with_policy(existing, incoming, mode, "keep_existing")
+}
+
+pub fn merge_tables_with_policy(
+    existing: &Tables,
+    incoming: Tables,
+    mode: &str,
+    conflict_policy: &str,
+) -> (Tables, MergeStats) {
     if mode != "append" {
         let added = incoming.rows.len() + incoming.banks.len() + incoming.others.len();
         return (
             incoming,
             MergeStats {
                 added,
+                updated: 0,
                 skipped_dups: 0,
             },
         );
     }
 
+    let overwrite = conflict_policy == "overwrite";
     let mut out = existing.clone();
     let mut added = 0usize;
+    let mut updated = 0usize;
     let mut skipped_dups = 0usize;
 
     // 1. Company rows
-    let mut seen_rows: HashSet<(String, String, String)> = out
-        .rows
-        .iter()
-        .map(|r| {
-            (
-                r.full.trim().to_lowercase(),
-                r.short.trim().to_lowercase(),
-                r.code.trim().to_lowercase(),
-            )
-        })
-        .collect();
+    let mut row_key_to_idx: HashMap<String, usize> = HashMap::new();
+    for (idx, r) in out.rows.iter().enumerate() {
+        let pk = company_primary_key(r);
+        if !pk.is_empty() {
+            row_key_to_idx.entry(pk).or_insert(idx);
+        }
+    }
     let mut next_row_seq = next_seq_seed(
         out.rows
             .iter()
@@ -1311,14 +1823,29 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         out.rows.len(),
     );
     for mut r in incoming.rows {
-        let key = (
-            r.full.trim().to_lowercase(),
-            r.short.trim().to_lowercase(),
-            r.code.trim().to_lowercase(),
-        );
-        if !seen_rows.insert(key) {
-            skipped_dups += 1;
-            continue;
+        let pk = company_primary_key(&r);
+        if !pk.is_empty() {
+            if let Some(&idx) = row_key_to_idx.get(&pk) {
+                let ex = &mut out.rows[idx];
+                if ex.code.trim().to_lowercase() == r.code.trim().to_lowercase() {
+                    skipped_dups += 1;
+                } else if overwrite {
+                    ex.code = r.code;
+                    if ex.full.trim().is_empty() && !r.full.trim().is_empty() {
+                        ex.full = r.full;
+                    }
+                    if ex.short.trim().is_empty() && !r.short.trim().is_empty() {
+                        ex.short = r.short;
+                    }
+                    if ex.note.trim().is_empty() && !r.note.trim().is_empty() {
+                        ex.note = r.note;
+                    }
+                    updated += 1;
+                } else {
+                    skipped_dups += 1;
+                }
+                continue;
+            }
         }
         if r.seq.trim().is_empty() {
             next_row_seq += 1;
@@ -1326,16 +1853,22 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         } else if let Ok(n) = r.seq.trim().parse::<usize>() {
             next_row_seq = next_row_seq.max(n);
         }
+        let new_idx = out.rows.len();
         out.rows.push(r);
+        if !pk.is_empty() {
+            row_key_to_idx.insert(pk, new_idx);
+        }
         added += 1;
     }
 
     // 2. Bank rows
-    let mut seen_banks: HashSet<(String, String)> = out
-        .banks
-        .iter()
-        .map(|b| (b.account.trim().to_lowercase(), b.code.trim().to_lowercase()))
-        .collect();
+    let mut bank_key_to_idx: HashMap<String, usize> = HashMap::new();
+    for (idx, b) in out.banks.iter().enumerate() {
+        let pk = b.account.trim().to_lowercase();
+        if !pk.is_empty() {
+            bank_key_to_idx.entry(pk).or_insert(idx);
+        }
+    }
     let mut next_bank_seq = next_seq_seed(
         out.banks
             .iter()
@@ -1343,10 +1876,26 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         out.banks.len(),
     );
     for mut b in incoming.banks {
-        let key = (b.account.trim().to_lowercase(), b.code.trim().to_lowercase());
-        if !seen_banks.insert(key) {
-            skipped_dups += 1;
-            continue;
+        let pk = b.account.trim().to_lowercase();
+        if !pk.is_empty() {
+            if let Some(&idx) = bank_key_to_idx.get(&pk) {
+                let ex = &mut out.banks[idx];
+                if ex.code.trim().to_lowercase() == b.code.trim().to_lowercase() {
+                    skipped_dups += 1;
+                } else if overwrite {
+                    ex.code = b.code;
+                    if ex.bank.trim().is_empty() && !b.bank.trim().is_empty() {
+                        ex.bank = b.bank;
+                    }
+                    if ex.note.trim().is_empty() && !b.note.trim().is_empty() {
+                        ex.note = b.note;
+                    }
+                    updated += 1;
+                } else {
+                    skipped_dups += 1;
+                }
+                continue;
+            }
         }
         if b.seq.trim().is_empty() {
             next_bank_seq += 1;
@@ -1354,16 +1903,22 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         } else if let Ok(n) = b.seq.trim().parse::<usize>() {
             next_bank_seq = next_bank_seq.max(n);
         }
+        let new_idx = out.banks.len();
         out.banks.push(b);
+        if !pk.is_empty() {
+            bank_key_to_idx.insert(pk, new_idx);
+        }
         added += 1;
     }
 
     // 3. Other rows
-    let mut seen_others: HashSet<(String, String)> = out
-        .others
-        .iter()
-        .map(|o| (o.text.trim().to_lowercase(), o.code.trim().to_lowercase()))
-        .collect();
+    let mut other_key_to_idx: HashMap<String, usize> = HashMap::new();
+    for (idx, o) in out.others.iter().enumerate() {
+        let pk = o.text.trim().to_lowercase();
+        if !pk.is_empty() {
+            other_key_to_idx.entry(pk).or_insert(idx);
+        }
+    }
     let mut next_other_seq = next_seq_seed(
         out.others
             .iter()
@@ -1371,10 +1926,26 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         out.others.len(),
     );
     for mut o in incoming.others {
-        let key = (o.text.trim().to_lowercase(), o.code.trim().to_lowercase());
-        if !seen_others.insert(key) {
-            skipped_dups += 1;
-            continue;
+        let pk = o.text.trim().to_lowercase();
+        if !pk.is_empty() {
+            if let Some(&idx) = other_key_to_idx.get(&pk) {
+                let ex = &mut out.others[idx];
+                if ex.code.trim().to_lowercase() == o.code.trim().to_lowercase() {
+                    skipped_dups += 1;
+                } else if overwrite {
+                    ex.code = o.code;
+                    if ex.kind.trim().is_empty() && !o.kind.trim().is_empty() {
+                        ex.kind = o.kind;
+                    }
+                    if ex.note.trim().is_empty() && !o.note.trim().is_empty() {
+                        ex.note = o.note;
+                    }
+                    updated += 1;
+                } else {
+                    skipped_dups += 1;
+                }
+                continue;
+            }
         }
         if o.seq.trim().is_empty() {
             next_other_seq += 1;
@@ -1382,9 +1953,20 @@ pub fn merge_tables(existing: &Tables, incoming: Tables, mode: &str) -> (Tables,
         } else if let Ok(n) = o.seq.trim().parse::<usize>() {
             next_other_seq = next_other_seq.max(n);
         }
+        let new_idx = out.others.len();
         out.others.push(o);
+        if !pk.is_empty() {
+            other_key_to_idx.insert(pk, new_idx);
+        }
         added += 1;
     }
 
-    (out, MergeStats { added, skipped_dups })
+    (
+        out,
+        MergeStats {
+            added,
+            updated,
+            skipped_dups,
+        },
+    )
 }

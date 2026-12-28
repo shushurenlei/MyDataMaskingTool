@@ -808,3 +808,382 @@ fn test_merge_tables_append_dedup_and_invalid_files() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_engine_flexible_parens_and_spaces() {
+    use desensitize_tool_lib::engine::{build_flexible_pattern, normalize_alias_key};
+
+    assert_eq!(
+        normalize_alias_key("甲辰科技 （ 深圳 ）　有限公司"),
+        "甲辰科技(深圳)有限公司"
+    );
+    assert_eq!(
+        normalize_alias_key("  Zeta   Pay\tLimited  "),
+        "zeta pay limited"
+    );
+    // 首尾括号不吞噬外部空白
+    let pat_paren = build_flexible_pattern("(深圳)");
+    assert!(!pat_paren.starts_with(r"[ \t\u{3000}]*"));
+    assert!(!pat_paren.ends_with(r"[ \t\u{3000}]*"));
+
+    let eng = Engine::new(
+        vec![
+            Rule {
+                alias: "甲辰科技（深圳）有限公司".into(),
+                code: "A-深全".into(),
+            },
+            Rule {
+                alias: "甲辰科技".into(),
+                code: "A-短".into(),
+            },
+            Rule {
+                alias: "（香港）".into(),
+                code: "HK".into(),
+            },
+            Rule {
+                alias: "Zeta Pay Limited".into(),
+                code: "C-港".into(),
+            },
+        ],
+        None,
+        None,
+    );
+
+    // 半角括号、多余空格、全角空格均命中长规则，不回退到短别名
+    assert_eq!(eng.apply("甲方：甲辰科技(深圳)有限公司"), "甲方：A-深全");
+    assert_eq!(
+        eng.apply("甲方：甲辰科技 (深圳) 有限公司"),
+        "甲方：A-深全"
+    );
+    assert_eq!(
+        eng.apply("甲方：甲辰科技　（ 深圳 ） 有限公司 签约"),
+        "甲方：A-深全 签约"
+    );
+    // 首尾为括号的规则不吞噬外侧空格
+    assert_eq!(eng.apply("前 (香港) 后"), "前 HK 后");
+    // 英文多空格/制表符容错
+    assert_eq!(eng.apply("zeta  pay\tlimited"), "C-港");
+}
+
+#[test]
+fn test_xlsx_sheet_name_desensitize_and_formula_refs() {
+    let dir = temp_dir("xlsx_sheet_names");
+    let src = dir.join("in.xlsx");
+    let dst = dir.join("out.xlsx");
+
+    // 1. 常规工作表名脱敏 + 跨表公式引用更新 + extract_text 覆盖表名
+    {
+        let f = fs::File::create(&src).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
+
+        z.start_file("xl/workbook.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="甲辰科技_汇总" sheetId="1" r:id="rId1"/><sheet name="明细表" sheetId="2" r:id="rId2"/></sheets></workbook>"#.as_bytes()).unwrap();
+
+        z.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>100</v></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+
+        z.start_file("xl/worksheets/sheet2.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>='甲辰科技_汇总'!A1+1</f><v>101</v></c><c r="B1"><f>SUM(甲辰科技_汇总!A1:A3)</f><v>100</v></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+
+        z.finish().unwrap();
+    }
+
+    // 处理前 extract_text 应能提取到原工作表名
+    let before_txt = processors::xlsx::extract_text(&src).unwrap();
+    assert!(before_txt.contains("甲辰科技_汇总"), "before: {}", before_txt);
+    assert!(before_txt.contains("明细表"), "before: {}", before_txt);
+
+    let eng = Engine::new(
+        vec![Rule {
+            alias: "甲辰科技".into(),
+            code: "A-深".into(),
+        }],
+        None,
+        None,
+    );
+    let res = processors::xlsx::process(&src, &dst, &eng).unwrap();
+    assert_eq!(res.status, "ok");
+    assert!(res.hits >= 1);
+
+    let after_txt = processors::xlsx::extract_text(&dst).unwrap();
+    assert!(after_txt.contains("A-深_汇总"), "after: {}", after_txt);
+    assert!(!after_txt.contains("甲辰科技"), "leaked: {}", after_txt);
+
+    {
+        let f = fs::File::open(&dst).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        let mut wb = String::new();
+        z.by_name("xl/workbook.xml")
+            .unwrap()
+            .read_to_string(&mut wb)
+            .unwrap();
+        assert!(wb.contains(r#"name="A-深_汇总""#), "wb: {}", wb);
+        assert!(wb.contains(r#"name="明细表""#), "wb: {}", wb);
+
+        let mut s2 = String::new();
+        z.by_name("xl/worksheets/sheet2.xml")
+            .unwrap()
+            .read_to_string(&mut s2)
+            .unwrap();
+        assert!(
+            s2.contains("='A-深_汇总'!A1+1") || s2.contains("=&apos;A-深_汇总&apos;!A1+1"),
+            "sheet2 formula not updated: {}",
+            s2
+        );
+        assert!(
+            s2.contains("SUM('A-深_汇总'!A1:A3)") || s2.contains("SUM(&apos;A-深_汇总&apos;!A1:A3)"),
+            "sheet2 unquoted formula not updated: {}",
+            s2
+        );
+    }
+
+    // 2. 非法字符清洗、31 字符安全截断、重名去重（含与未改动表名冲突）
+    let src2 = dir.join("edge.xlsx");
+    let dst2 = dir.join("edge_out.xlsx");
+    {
+        let f = fs::File::create(&src2).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
+
+        z.start_file("xl/workbook.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="甲辰科技" sheetId="1" r:id="rId1"/><sheet name="甲辰全称" sheetId="2" r:id="rId2"/><sheet name="A_B" sheetId="3" r:id="rId3"/><sheet name="超长公司名" sheetId="4" r:id="rId4"/></sheets></workbook>"#.as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+
+    let eng2 = Engine::new(
+        vec![
+            Rule {
+                alias: "甲辰科技".into(),
+                code: "'A/B'".into(), // 含非法字符 / 和首尾单引号 -> 清洗为 A_B，与第 3 张 untouched 表 A_B 冲突 -> A_B_2
+            },
+            Rule {
+                alias: "甲辰全称".into(),
+                code: "A:B".into(), // 清洗为 A_B -> 与 A_B 和 A_B_2 冲突 -> A_B_3
+            },
+            Rule {
+                alias: "超长公司名".into(),
+                code: "超长代号一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未".into(), // >31 chars
+            },
+        ],
+        None,
+        None,
+    );
+    let res2 = processors::xlsx::process(&src2, &dst2, &eng2).unwrap();
+    assert_eq!(res2.status, "ok");
+
+    let names: Vec<String> = processors::xlsx::extract_text(&dst2)
+        .unwrap()
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(names.len(), 4, "names: {:?}", names);
+    assert_eq!(names[0], "A_B_2");
+    assert_eq!(names[1], "A_B_3");
+    assert_eq!(names[2], "A_B");
+    assert!(names[3].chars().count() <= 31, "len > 31: {}", names[3]);
+    for n in &names {
+        assert!(!n.starts_with('\'') && !n.ends_with('\''));
+        assert!(!n.contains(['\\', '/', '?', '*', '[', ']', ':']));
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_mapping_auto_gen_codes_and_conflicts() {
+    use desensitize_tool_lib::mapping_io::{
+        detect_conflicts, import_mapping_file_with_options, merge_tables_with_policy,
+        ImportOptions,
+    };
+
+    let dir = temp_dir("mapping_autogen_conflicts");
+
+    // 1. 单列 CSV（仅公司名称，无代号列）
+    let one_col_csv = dir.join("only_names.csv");
+    fs::write(&one_col_csv, "公司名称\n甲辰科技有限公司\n星河集团有限公司\n").unwrap();
+
+    // auto_gen_code = false：不报错，返回 missing_code_count = 2 供前端提示一键生成
+    let preview =
+        import_mapping_file_with_options(&one_col_csv, &ImportOptions::default(), None).unwrap();
+    assert_eq!(preview.tables.rows.len(), 0);
+    assert_eq!(preview.missing_code_count, 2);
+    assert_eq!(preview.generated_count, 0);
+
+    // auto_gen_code = true，且 existing 已占用 公司_001 -> 生成 公司_002、公司_003，避免冲突
+    let existing_for_gen = Tables {
+        rows: vec![CompanyRow {
+            seq: "1".into(),
+            full: "已有公司".into(),
+            short: "".into(),
+            code: "公司_001".into(),
+            note: "".into(),
+        }],
+        ..Default::default()
+    };
+    let opts_gen = ImportOptions {
+        auto_gen_code: true,
+        prefixes: HashMap::new(),
+    };
+    let gen_out =
+        import_mapping_file_with_options(&one_col_csv, &opts_gen, Some(&existing_for_gen)).unwrap();
+    assert_eq!(gen_out.missing_code_count, 2);
+    assert_eq!(gen_out.generated_count, 2);
+    assert_eq!(gen_out.generated_samples.len(), 2);
+    assert_eq!(gen_out.tables.rows.len(), 2);
+    assert_eq!(gen_out.tables.rows[0].code, "公司_002");
+    assert_eq!(gen_out.tables.rows[1].code, "公司_003");
+
+    // 2. 单列 XLSX（无代号列）自动生成
+    let one_col_xlsx = dir.join("only_names.xlsx");
+    {
+        let f = fs::File::create(&one_col_xlsx).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
+        z.start_file("xl/workbook.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="公司列表" sheetId="1" r:id="rId1"/></sheets></workbook>"#.as_bytes()).unwrap();
+        z.start_file("xl/_rels/workbook.xml.rels", opts).unwrap();
+        z.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#).unwrap();
+        z.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+        z.write_all(r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>公司名称</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>凌云科技</t></is></c></row></sheetData></worksheet>"#.as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+    let xlsx_gen = import_mapping_file_with_options(&one_col_xlsx, &opts_gen, None).unwrap();
+    assert_eq!(xlsx_gen.tables.rows.len(), 1);
+    assert_eq!(xlsx_gen.tables.rows[0].full, "凌云科技");
+    assert_eq!(xlsx_gen.tables.rows[0].code, "公司_001");
+
+    // 3. 冲突检测（internal + existing）与合并策略（keep_existing / overwrite）
+    let existing = Tables {
+        rows: vec![CompanyRow {
+            seq: "1".into(),
+            full: "甲辰科技（深圳）有限公司".into(),
+            short: "".into(),
+            code: "A-01".into(),
+            note: "".into(),
+        }],
+        banks: vec![BankRow {
+            seq: "1".into(),
+            account: "6222020000000000001".into(),
+            bank: "".into(),
+            code: "YH-01".into(),
+            note: "".into(),
+        }],
+        others: vec![OtherRow {
+            seq: "1".into(),
+            text: "PRJ-001".into(),
+            kind: "".into(),
+            code: "XM-01".into(),
+            note: "".into(),
+        }],
+    };
+
+    let incoming = Tables {
+        rows: vec![
+            // 与 existing 冲突（同公司不同代号）
+            CompanyRow {
+                seq: "".into(),
+                full: "甲辰科技（深圳）有限公司".into(),
+                short: "甲辰科技".into(),
+                code: "A-NEW".into(),
+                note: "新备注".into(),
+            },
+            // incoming 内部冲突：同别名不同代号
+            CompanyRow {
+                seq: "".into(),
+                full: "星河集团".into(),
+                short: "星河".into(),
+                code: "B-01".into(),
+                note: "".into(),
+            },
+            CompanyRow {
+                seq: "".into(),
+                full: "星河".into(),
+                short: "".into(),
+                code: "B-02".into(),
+                note: "".into(),
+            },
+        ],
+        banks: vec![BankRow {
+            seq: "".into(),
+            account: "6222020000000000001".into(),
+            bank: "招商银行".into(),
+            code: "YH-NEW".into(),
+            note: "主卡".into(),
+        }],
+        others: vec![OtherRow {
+            seq: "".into(),
+            text: "PRJ-001".into(),
+            kind: "项目".into(),
+            code: "XM-NEW".into(),
+            note: "重点".into(),
+        }],
+    };
+
+    let conflicts_append = detect_conflicts(&existing, &incoming, "append");
+    assert!(
+        conflicts_append
+            .iter()
+            .any(|c| c.source == "internal" && c.key == "星河" && c.existing_code == "B-01" && c.incoming_code == "B-02"),
+        "missing internal conflict: {:?}",
+        conflicts_append
+    );
+    assert!(
+        conflicts_append
+            .iter()
+            .any(|c| c.source == "existing" && c.category == "公司映射" && c.existing_code == "A-01" && c.incoming_code == "A-NEW"),
+        "missing company existing conflict: {:?}",
+        conflicts_append
+    );
+    assert!(
+        conflicts_append
+            .iter()
+            .any(|c| c.source == "existing" && c.category == "银行账户" && c.existing_code == "YH-01" && c.incoming_code == "YH-NEW"),
+        "missing bank existing conflict: {:?}",
+        conflicts_append
+    );
+    assert!(
+        conflicts_append
+            .iter()
+            .any(|c| c.source == "existing" && c.category == "其他信息" && c.existing_code == "XM-01" && c.incoming_code == "XM-NEW"),
+        "missing other existing conflict: {:?}",
+        conflicts_append
+    );
+
+    // replace 模式只报 internal 冲突，不报 existing 冲突
+    let conflicts_replace = detect_conflicts(&existing, &incoming, "replace");
+    assert!(conflicts_replace.iter().all(|c| c.source == "internal"));
+    assert_eq!(conflicts_replace.len(), 1);
+
+    // keep_existing 策略：保留原代号，冲突行记入 skipped_dups
+    let (kept, kept_stats) =
+        merge_tables_with_policy(&existing, incoming.clone(), "append", "keep_existing");
+    assert_eq!(kept_stats.updated, 0);
+    assert_eq!(kept_stats.skipped_dups, 3);
+    assert_eq!(kept_stats.added, 2);
+    assert_eq!(kept.rows[0].code, "A-01");
+    assert_eq!(kept.banks[0].code, "YH-01");
+    assert_eq!(kept.others[0].code, "XM-01");
+
+    // overwrite 策略：更新代号并补全空字段
+    let (over, over_stats) =
+        merge_tables_with_policy(&existing, incoming, "append", "overwrite");
+    assert_eq!(over_stats.updated, 3);
+    assert_eq!(over_stats.skipped_dups, 0);
+    assert_eq!(over_stats.added, 2);
+    assert_eq!(over.rows[0].code, "A-NEW");
+    assert_eq!(over.rows[0].short, "甲辰科技");
+    assert_eq!(over.rows[0].note, "新备注");
+    assert_eq!(over.banks[0].code, "YH-NEW");
+    assert_eq!(over.banks[0].bank, "招商银行");
+    assert_eq!(over.others[0].code, "XM-NEW");
+    assert_eq!(over.others[0].kind, "项目");
+
+    let _ = fs::remove_dir_all(&dir);
+}
